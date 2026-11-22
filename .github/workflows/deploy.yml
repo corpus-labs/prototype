@@ -2,6 +2,11 @@
 # Cloudflare Pages project on every push to main (a merged pull request is a
 # push to main). Run it by hand from the Actions tab with "Run workflow".
 #
+# A push to any other branch deploys only the demo, as a preview at
+# https://<branch>.corpus-demo.pages.dev, so a branch can be viewed before it
+# merges. The landing page and deck stay main only, since the landing page's
+# functions write to the waitlist.
+#
 # Needs one repository secret, CLOUDFLARE_API_TOKEN: a Cloudflare API token
 # with the "Cloudflare Pages: Edit" permission on this account.
 
@@ -9,7 +14,7 @@ name: Deploy to Cloudflare Pages
 
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   workflow_dispatch:
 
 permissions:
@@ -22,6 +27,7 @@ env:
 jobs:
   deploy:
     name: Deploy ${{ matrix.domain }}
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -73,4 +79,35 @@ jobs:
           npx --yes wrangler@${{ env.WRANGLER_VERSION }} pages deploy ${{ matrix.out }}
           --project-name=${{ matrix.project }}
           --branch=main
+          --commit-hash=${{ github.sha }}
+
+  preview:
+    name: Preview the demo
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # A newer push to the same branch replaces its preview still in progress.
+    concurrency:
+      group: preview-${{ github.ref_name }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build:single
+
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: >
+          npx --yes wrangler@${{ env.WRANGLER_VERSION }} pages deploy dist
+          --project-name=corpus-demo
+          --branch=${{ github.ref_name }}
           --commit-hash=${{ github.sha }}
