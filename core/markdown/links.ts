@@ -44,6 +44,28 @@ export function resolveLink(from: string, href: string): string | null {
   return out.join("/");
 }
 
+/** What can end a sentence, or a mark, right after an address. */
+const AFTER_ADDRESS = /[!"'),.:;?\]}*_~’”]$/;
+
+/**
+ * The addresses written out in a line of text, a site's or an email's. Pages show them as links,
+ * the way GitHub does, so the editor and the files treat them as links too.
+ */
+export function addressesIn(text: string): { text: string; at: number; href: string }[] {
+  const found = [];
+  const pattern = /https?:\/\/[^\s<>|]+|(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi;
+  for (const { 0: match, index: at } of text.matchAll(pattern)) {
+    let address = match;
+    // A closing parenthesis stays when the address opened it, like in Wikipedia's.
+    const closes = () => address.endsWith(")") && /\([^()]*\)$/.test(address);
+    while (AFTER_ADDRESS.test(address) && !closes()) address = address.slice(0, -1);
+    const site = /^https?:/i.test(address);
+    if (site && !/^https?:\/\/[^/]/i.test(address)) continue;
+    found.push({ text: address, at, href: site ? address : `mailto:${address}` });
+  }
+  return found;
+}
+
 /** The section a link goes to, from after its #, or null. */
 export function linkSection(href: string): string | null {
   const at = href.indexOf("#");

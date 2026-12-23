@@ -69,6 +69,7 @@ import { cellAround, newTable, type CellSpot } from "./table-ops";
 import { TableTools } from "./table-tools";
 import { SelectionBar, type Mark, type Marks } from "./toolbar";
 import { byTouch, TOUCH_BAR_HEIGHT, TouchBar, visibleBottom } from "./touch-bar";
+import { typedLinks } from "./typed-links";
 import { createWidgets, type Widget } from "./widgets";
 
 export type { LinkTarget };
@@ -480,6 +481,7 @@ export function DocsEditor({
       },
       plugins: [
         editingAids(() => latest.current.placeholder),
+        typedLinks(() => latest.current),
         markedBlock,
         $prose(
           () =>

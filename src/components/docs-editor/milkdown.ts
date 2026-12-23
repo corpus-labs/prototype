@@ -16,10 +16,16 @@ import { upload } from "@milkdown/plugin-upload";
 import {
   commonmark,
   headingSchema,
+  linkSchema,
   paragraphSchema,
   remarkPreserveEmptyLinePlugin,
 } from "@milkdown/preset-commonmark";
-import { extendListItemSchemaForTask, gfm } from "@milkdown/preset-gfm";
+import {
+  extendListItemSchemaForTask,
+  gfm,
+  tableCellSchema,
+  tableHeaderSchema,
+} from "@milkdown/preset-gfm";
 import type { Node } from "@milkdown/prose/model";
 import type { NodeViewConstructor } from "@milkdown/prose/view";
 import { getMarkdown } from "@milkdown/utils";
@@ -71,11 +77,49 @@ const heading = headingSchema.extendSchema((prev) => (ctx) => {
   };
 });
 
+/** Typing on after a link isn't part of the link. */
+const link = linkSchema.extendSchema((prev) => (ctx) => ({ ...prev(ctx), inclusive: false }));
+
 /** New list items sit on lines of their own, without a blank line between them. */
 const listItem = extendListItemSchemaForTask.extendSchema((prev) => (ctx) => {
   const base = prev(ctx);
   return { ...base, attrs: { ...base.attrs, spread: { default: false, validate: "boolean" } } };
 });
+
+/**
+ * Milkdown aligns every cell to the left, so a table that was pasted or moved would come back
+ * with marks in the file nobody asked for. A cell is aligned only when somebody aligned it.
+ */
+const ALIGNMENTS = ["left", "center", "right"];
+const cells = [tableCellSchema, tableHeaderSchema].map((cell) =>
+  cell.extendSchema((prev) => (ctx) => {
+    const base = prev(ctx);
+    return {
+      ...base,
+      attrs: { ...base.attrs, alignment: { default: null } },
+      parseDOM: base.parseDOM?.map((rule) => ({
+        ...rule,
+        getAttrs: (dom: HTMLElement) => {
+          const { textAlign } = dom.style;
+          const attrs = rule.getAttrs?.(dom as HTMLElement & string);
+          return { ...attrs, alignment: ALIGNMENTS.includes(textAlign) ? textAlign : null };
+        },
+      })) as typeof base.parseDOM,
+      toDOM: (node) => {
+        const { colspan, rowspan, alignment } = node.attrs as Record<string, unknown>;
+        return [
+          node.type.name === "table_header" ? "th" : "td",
+          {
+            ...(colspan !== 1 && { colspan }),
+            ...(rowspan !== 1 && { rowspan }),
+            ...(!!alignment && { style: `text-align: ${alignment as string}` }),
+          },
+          0,
+        ];
+      },
+    };
+  }),
+);
 
 const plainCommonmark = commonmark.filter(
   (plugin) => !(remarkPreserveEmptyLinePlugin as MilkdownPlugin[]).includes(plugin),
@@ -105,12 +149,9 @@ export function createDocsEditor({
     .config((ctx) => {
       ctx.set(rootCtx, root);
       ctx.set(defaultValueCtx, value);
-      // Write in the house style. New bold and italic marks take their markers from it too.
-      ctx.update(remarkStringifyOptionsCtx, (prev) => ({
-        ...prev,
-        ...markdownStyle,
-        handlers: { ...prev.handlers, ...markdownStyle.handlers },
-      }));
+      // Write in the house style and nothing else. Milkdown's own handlers leave text before a
+      // bold word unescaped, and put `_` in the middle of a word, where it means nothing.
+      ctx.set(remarkStringifyOptionsCtx, markdownStyle);
       ctx.update(editorViewOptionsCtx, (prev) => ({
         ...prev,
         nodeViews: { ...prev.nodeViews, ...nodeViews },
@@ -135,6 +176,8 @@ export function createDocsEditor({
     .use(paragraph)
     .use(heading)
     .use(listItem)
+    .use(cells.flat())
+    .use(link)
     .use(callout)
     .use(history)
     .use(clipboard)

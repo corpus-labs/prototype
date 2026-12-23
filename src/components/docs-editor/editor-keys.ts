@@ -6,7 +6,6 @@ import { NodeSelection, Selection, TextSelection } from "@milkdown/prose/state";
 import type { EditorView } from "@milkdown/prose/view";
 
 import { CALLOUT_TONES, type CalloutTone } from "@core/markdown/callouts";
-import { relativeLink } from "@core/markdown/links";
 import type { Heading } from "@core/markdown/outline";
 import { isMod } from "@/lib/keys";
 import { parseHash } from "@/lib/router";
@@ -25,6 +24,7 @@ import {
 } from "./blocks";
 import type { LinkTarget } from "./menus";
 import { addRow, cellAround, cellInfo, enterCell } from "./table-ops";
+import { linkAddress, linkTo, pageLink } from "./typed-links";
 
 /** By the key's place, since Option changes what a key types on a Mac. */
 const KIND_KEYS: Record<string, BlockKind> = {
@@ -69,6 +69,8 @@ export function handleKeys(
     link: () => void;
   },
 ): boolean {
+  // A line can end with an address, and there's no space after it to turn it into a link.
+  if (event.key === "Enter" && !event.isComposing) linkAddress(view);
   const { state } = view;
   const { selection, schema } = state;
   const { $from } = selection;
@@ -281,16 +283,8 @@ export function insertPageLink(
   section?: Heading,
 ) {
   const { schema, tr } = view.state;
-  const link = schema.marks.link.create({ href: linkTo(pagePath, page, section?.id) });
-  const words = section?.text || page.title || "Untitled";
-  tr.replaceSelectionWith(schema.text(words, [link]), false);
-  view.dispatch(tr.removeStoredMark(link.type).scrollIntoView());
-}
-
-/** The address as the file has it. A link inside one page is only the section. */
-function linkTo(pagePath: string, page: LinkTarget, section?: string | null) {
-  const path = page.path === pagePath ? "" : relativeLink(pagePath, page.path);
-  return section ? `${path}#${section}` : path || page.path.split("/").at(-1)!;
+  tr.replaceSelectionWith(pageLink(schema, pagePath, page, section), false);
+  view.dispatch(tr.removeStoredMark(schema.marks.link).scrollIntoView());
 }
 
 /**
