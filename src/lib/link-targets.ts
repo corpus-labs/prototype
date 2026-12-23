@@ -5,6 +5,7 @@ import type { LinkTarget } from "@/components/docs-editor/docs-editor";
 import type { WorkingProject } from "@/lib/pages";
 import { useStore } from "@/lib/store";
 import { readField, splitFrontmatter } from "@core/markdown/frontmatter";
+import { outline } from "@core/markdown/outline";
 
 export const docsTargets = (project: WorkingProject): LinkTarget[] =>
   project.pages.map((p) => ({
@@ -13,6 +14,7 @@ export const docsTargets = (project: WorkingProject): LinkTarget[] =>
     folder: p.folder,
     description: p.description,
     route: `${project.id}-${p.id}`,
+    sections: () => outline(p.body),
   }));
 
 export type Guide = DocFile & { text: string };
@@ -41,6 +43,7 @@ export function useDesignTargets(): LinkTarget[] {
       folder: "Guidelines",
       description: g.description,
       route: `guide-${g.id}`,
+      sections: () => outline(splitFrontmatter(g.text).body),
     })),
     ...components.map((c) => ({
       title: c.name,

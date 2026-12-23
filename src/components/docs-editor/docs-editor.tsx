@@ -6,6 +6,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import { editorViewCtx, editorViewOptionsCtx, parserCtx, type Editor } from "@milkdown/core";
 import type { Ctx } from "@milkdown/ctx";
+import { redoCommand, undoCommand } from "@milkdown/plugin-history";
 import { uploadConfig } from "@milkdown/plugin-upload";
 import {
   toggleEmphasisCommand,
@@ -15,6 +16,7 @@ import {
   updateLinkCommand,
 } from "@milkdown/preset-commonmark";
 import { toggleStrikethroughCommand } from "@milkdown/preset-gfm";
+import { redoDepth, undoDepth } from "@milkdown/prose/history";
 import {
   NodeSelection,
   Plugin,
@@ -26,27 +28,47 @@ import type { EditorView } from "@milkdown/prose/view";
 import { $prose, callCommand } from "@milkdown/utils";
 
 import "./editor.css";
-import { navigate } from "@/lib/router";
+import { glow } from "@/lib/glow";
+import { addressOf, navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 import { editingAids } from "./aids";
 import { BlockGutter } from "./block-gutter";
-import { addAfter, insertBlock, kindOf, turnInto, type BlockKind, type BlockSpot } from "./blocks";
+import {
+  addAfter,
+  blockAround,
+  headingsOf,
+  insertBlock,
+  kindOf,
+  turnInto,
+  type BlockKind,
+  type BlockSpot,
+} from "./blocks";
 import { CalloutTonePicker, calloutView } from "./callout-tone";
 import { CodeHead, codeView } from "./code-block";
 import { handleAddress, handleKeys, handleTyping, insertPageLink } from "./editor-keys";
 import { ImageCard } from "./image-card";
-import { embedImages, ImageForm } from "./image-form";
-import { DividerIcon, FileTextIcon, ImageIcon, NewPageIcon, TableIcon } from "./icons";
+import { embedImages } from "./embed-image";
+import { ImagePicker, type Picture } from "./image-picker";
+import {
+  DividerIcon,
+  FileTextIcon,
+  ImageIcon,
+  NewPageIcon,
+  SubheadingIcon,
+  TableIcon,
+} from "./icons";
 import { kindsFor } from "./kinds";
 import { LinkCard, readLink, type LinkInfo } from "./link-card";
 import { markedBlock } from "./marked-block";
 import { LinkForm, Menu, ranked, type LinkTarget, type MenuItem } from "./menus";
 import { MDX_ITEMS, MdxCard, mdxView } from "./mdx-blocks";
 import { createDocsEditor, readMarkdown } from "./milkdown";
+import { DropCaret, dropPage } from "./page-drop";
 import { cellAround, newTable, type CellSpot } from "./table-ops";
 import { TableTools } from "./table-tools";
 import { SelectionBar, type Mark, type Marks } from "./toolbar";
+import { byTouch, TOUCH_BAR_HEIGHT, TouchBar, visibleBottom } from "./touch-bar";
 import { createWidgets, type Widget } from "./widgets";
 
 export type { LinkTarget };
@@ -61,12 +83,20 @@ export type EditorApi = {
 /** A menu opened from the editor is drawn outside it, and gives the focus back when it closes. */
 const inMenu = () => !!document.activeElement?.closest("[role=menu]");
 
-type Spot = { top: number; left: number; above: boolean };
+type Spot = {
+  top: number;
+  left: number;
+  above: boolean;
+  /** How tall something there can be. */
+  room: number;
+};
+/** About how tall the image card is, for deciding whether it fits below the line. */
+const PICKER_HEIGHT = 170;
 type OpenMenu = { kind: "slash" | "page"; query: string; from: number; to: number };
 
 /** A slash command: `/` at the start of a line or after a space, then a few words. */
 const SLASH = /(?:^|\s)(\/[\p{L}\p{N}' -]{0,24})$/u;
-/** A page link in progress: `[[` and whatever has been typed since. */
+/** A page link in progress: `[[` and whatever has been typed since. After a # it's a section. */
 const PAGE = /(\[\[[^[\]\n]{0,60})$/;
 
 /** The `/command` or `[[page` text right before the cursor. */
@@ -107,15 +137,24 @@ function marksOf(state: EditorState): Marks {
   };
 }
 
-/** Under a position in the text, or over it when there's no room below. */
-function under(view: EditorView, host: HTMLElement, pos: number, width: number, height: number) {
+/** Under a position in the text, or over it when that's where the room is. */
+function under(
+  view: EditorView,
+  host: HTMLElement,
+  pos: number,
+  width: number,
+  height: number,
+): Spot {
   const at = view.coordsAtPos(pos);
   const box = host.getBoundingClientRect();
-  const above = at.bottom + height + 12 > window.innerHeight && at.top > height + 60;
+  const below = visibleBottom() - (byTouch ? TOUCH_BAR_HEIGHT : 0) - at.bottom - 14;
+  const over = at.top - 70;
+  const above = below < height && over > below;
   return {
     top: (above ? at.top - 6 : at.bottom + 6) - box.top,
     left: Math.max(0, Math.min(at.left - box.left, box.width - width)),
     above,
+    room: Math.round(Math.max(120, Math.min(height, above ? over : below))),
   };
 }
 
@@ -125,8 +164,10 @@ type Look = {
   bar: (Spot & { kind: BlockKind | null; marks: Marks }) | null;
   cell: CellSpot | null;
   image: number | null;
+  /** On a phone, whatever is selected, since its bar stays up while the text is edited. */
+  touch: { kind: BlockKind | null; marks: Marks; undo: boolean; redo: boolean } | null;
 };
-const NOTHING: Look = { menu: null, bar: null, cell: null, image: null };
+const NOTHING: Look = { menu: null, bar: null, cell: null, image: null, touch: null };
 
 const COMMANDS = {
   strong: toggleStrongCommand,
@@ -180,19 +221,16 @@ export function DocsEditor({
   const [look, setLook] = React.useState<Look>(NOTHING);
   const [active, setActiveState] = React.useState(0);
   const [linking, setLinking] = React.useState(false);
-  const [inserting, setInserting] = React.useState(false);
+  /** Where the card that adds an image is open. */
+  const [picking, setPicking] = React.useState<Spot | null>(null);
+  /** An image that was just added, which still needs a description. */
+  const [added, setAdded] = React.useState<number | null>(null);
   const [parts, setParts] = React.useState<Widget[]>([]);
 
   const targets = pages.filter((p) => p.path !== pagePath);
-  const latest = React.useRef({
-    onChange,
-    onCreatePage,
-    onLeaveTop,
-    targets,
-    pagePath,
-    placeholder,
-  });
-  latest.current = { onChange, onCreatePage, onLeaveTop, targets, pagePath, placeholder };
+  const now = { onChange, onCreatePage, onLeaveTop, pages, targets, pagePath, placeholder };
+  const latest = React.useRef(now);
+  latest.current = now;
 
   // Keys arrive between renders, so what they act on lives in refs that change with the text.
   const lookNow = React.useRef(NOTHING);
@@ -208,6 +246,7 @@ export function DocsEditor({
   /** The mouse is still choosing text, so the bar waits. */
   const selecting = React.useRef(false);
   const sync = React.useRef<(view: EditorView) => void>(() => {});
+  const linkNow = React.useRef(() => {});
 
   const run = React.useCallback((fn: (ctx: Ctx) => unknown) => editor.current?.action(fn), []);
 
@@ -224,6 +263,22 @@ export function DocsEditor({
       run: (v) => insertPageLink(v, path, p),
     }));
     if (menu.kind === "page") {
+      const [name, part] = query.split("#").map((s) => s.trim());
+      if (part !== undefined) {
+        // `[[#` is this page, whose headings may have changed since it was last saved.
+        const own: LinkTarget = { title: "This page", path, folder: "" };
+        const page = name ? all.find((p) => p.path === ranked(links, name)[0]?.id) : own;
+        const doc = editor.current?.action((ctx) => ctx.get(editorViewCtx).state.doc);
+        const sections = page === own ? doc && headingsOf(doc) : page?.sections?.();
+        const rows = (sections ?? []).map((h): MenuItem => ({
+          id: h.id,
+          label: h.text || "Untitled",
+          group: page!.title || "Untitled",
+          icon: SubheadingIcon,
+          run: (v) => insertPageLink(v, path, page!, h),
+        }));
+        return ranked(rows, part).slice(0, 20);
+      }
       const hits = ranked(links, query).slice(0, 8);
       const known = all.some((p) => p.title.toLowerCase() === query.toLowerCase());
       if (!query || known || !create) return hits;
@@ -272,7 +327,7 @@ export function DocsEditor({
         icon: ImageIcon,
         group: "Insert",
         words: "picture photo screenshot upload",
-        run: () => setInserting(true),
+        run: (v) => setPicking(under(v, host.current!, v.state.selection.from, 320, PICKER_HEIGHT)),
       },
       {
         id: "divider",
@@ -354,7 +409,7 @@ export function DocsEditor({
       // Words nobody would search a menu for: it was a slash, not a command.
       const over =
         shown?.kind === "slash" && shown.query.length > 6 && !itemsNow.current(shown).length;
-      const menu = shown && !over ? { ...shown, ...under(v, root, shown.from, 272, 340) } : null;
+      const menu = shown && !over ? { ...shown, ...under(v, root, shown.from, 272, 336) } : null;
       let bar: Look["bar"] = null;
       const words =
         selection instanceof TextSelection &&
@@ -371,6 +426,7 @@ export function DocsEditor({
           top: (above ? start.top - 8 : end.bottom + 8) - box.top,
           left: Math.max(0, Math.min(start.left - box.left - 6, box.width - 306)),
           above,
+          room: 0,
           kind: kindOf(state),
           marks: marksOf(state),
         };
@@ -379,7 +435,15 @@ export function DocsEditor({
         selection instanceof NodeSelection && selection.node.type.name === "image"
           ? selection.from
           : null;
-      return { menu, bar, cell: cellAround(v), image };
+      const touch = byTouch
+        ? {
+            kind: kindOf(state),
+            marks: marksOf(state),
+            undo: undoDepth(state) > 0,
+            redo: redoDepth(state) > 0,
+          }
+        : null;
+      return { menu, bar, cell: cellAround(v), image, touch };
     };
 
     sync.current = (v) => {
@@ -457,11 +521,7 @@ export function DocsEditor({
             }
             return handleKeys(v, event, {
               leaveTop: latest.current.onLeaveTop && (() => latest.current.onLeaveTop?.()),
-              // With words selected, ⌘K links them. Otherwise it links to a page at the cursor.
-              link: () => {
-                if (v.state.selection.empty) v.dispatch(v.state.tr.insertText("[["));
-                else setLinking(true);
-              },
+              link: () => linkNow.current(),
             });
           },
           handleTextInput: (v, from, to, text) => handleTyping(v, from, to, text, mdx),
@@ -470,13 +530,15 @@ export function DocsEditor({
               v,
               event.clipboardData?.getData("text/plain") ?? "",
               latest.current.pagePath,
-              latest.current.targets,
+              latest.current.pages,
             ),
+          handleDrop: (v, event) =>
+            dropPage(v, event, latest.current.pagePath, latest.current.pages),
           handleClick: (v, _pos, event) => {
             const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
             if (!anchor || event.button || event.shiftKey || event.altKey) return false;
             if (!v.state.selection.empty) return false;
-            const { pagePath: path, targets: all } = latest.current;
+            const { pagePath: path, pages: all } = latest.current;
             return openLink(readLink(anchor.getAttribute("href") ?? "", path, all));
           },
         }));
@@ -551,10 +613,7 @@ export function DocsEditor({
           if (!(el instanceof HTMLElement)) return;
           el.scrollIntoView({ behavior: "smooth", block: "center" });
           for (let node: Element | null = el; node; node = node.nextElementSibling)
-            node.animate?.(
-              [{ backgroundColor: "var(--good-soft)" }, { backgroundColor: "transparent" }],
-              { duration: 2600, easing: "ease-in" },
-            );
+            glow(node, "var(--good-soft)");
         }),
     }),
     [view, run],
@@ -585,6 +644,31 @@ export function DocsEditor({
     view?.focus();
   };
 
+  const addPicture = (picture: Picture) => {
+    setPicking(null);
+    if (!view) return;
+    const { nodes } = view.state.schema;
+    const image = nodes.image.create(picture);
+    insertBlock(view, nodes.paragraph.create(null, image));
+    // Selected, so its card opens and it can be described while it's on the writer's mind.
+    let at: number | null = null;
+    view.state.doc.descendants((node, pos) => {
+      if (node === image) at = pos;
+    });
+    view.focus();
+    if (at === null) return;
+    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at)));
+    setAdded(at);
+  };
+
+  /** With words selected, they get a link. Otherwise it's a link to a page, at the cursor. */
+  const startLink = () => {
+    if (!view) return;
+    if (view.state.selection.empty) view.dispatch(view.state.tr.insertText("[["));
+    else setLinking(true);
+  };
+  linkNow.current = startLink;
+
   const applyLink = (href: string, now: Marks) => {
     if (href.trim())
       run(
@@ -598,6 +682,7 @@ export function DocsEditor({
 
   const { menu, bar } = look;
   const items = itemsFor(menu);
+  const route = pages.find((p) => p.path === pagePath)?.route;
   const box = host.current;
   /** Where a menu goes, and which way it grows. */
   const float = (at: Spot): React.HTMLAttributes<HTMLDivElement> => ({
@@ -639,14 +724,21 @@ export function DocsEditor({
                 autoSlash.current = cursor;
                 view.dispatch(view.state.tr.insertText("/"));
               }}
+              linkTo={
+                route
+                  ? ({ pos }) =>
+                      addressOf(route, headingsOf(view.state.doc).find((h) => h.pos === pos)?.id)
+                  : undefined
+              }
             />
           )}
+          <DropCaret view={view} host={box} />
           <TableTools view={view} host={box} cursor={look.cell} />
           <LinkCard
             view={view}
             host={box}
             pagePath={pagePath}
-            pages={targets}
+            pages={pages}
             quiet={!!menu || !!bar}
             onOpen={openLink}
             onEdit={() => {
@@ -656,7 +748,13 @@ export function DocsEditor({
             }}
           />
           {look.image !== null && (
-            <ImageCard key={look.image} view={view} host={box} pos={look.image} />
+            <ImageCard
+              key={look.image}
+              view={view}
+              host={box}
+              pos={look.image}
+              fresh={look.image === added}
+            />
           )}
 
           {parts.map((part) =>
@@ -673,21 +771,24 @@ export function DocsEditor({
             ),
           )}
 
-          <ImageForm
-            open={inserting}
-            onOpenChange={setInserting}
-            onApply={(image) => {
-              const { nodes } = view.state.schema;
-              insertBlock(view, nodes.paragraph.create(null, nodes.image.create(image)));
-              view.focus();
-            }}
-          />
+          {picking && (
+            <div {...float(picking)}>
+              <ImagePicker
+                onPick={addPicture}
+                onClose={(back) => {
+                  setPicking(null);
+                  if (back) view.focus();
+                }}
+              />
+            </div>
+          )}
 
           {menu && (
             <div {...float(menu)}>
               <Menu
                 label={menu.kind === "slash" ? "Add a block" : "Link to a page"}
                 items={items}
+                room={menu.room}
                 active={Math.min(active, items.length - 1)}
                 empty={menu.kind === "slash" ? "No block matches." : "No page matches."}
                 onActive={setActive}
@@ -696,7 +797,8 @@ export function DocsEditor({
             </div>
           )}
 
-          {bar && (
+          {/* On a phone the system's own menu is over selected words, and the tools are below. */}
+          {bar && (linking || !byTouch) && (
             <div {...float(bar)}>
               {linking ? (
                 <LinkForm
@@ -730,6 +832,31 @@ export function DocsEditor({
               )}
             </div>
           )}
+
+          {look.touch && !linking && !picking && look.image === null && (
+            <TouchBar
+              kind={look.touch.kind}
+              marks={look.touch.marks}
+              mdx={mdx}
+              canUndo={look.touch.undo}
+              canRedo={look.touch.redo}
+              onAdd={() => {
+                const spot = blockAround(view.state);
+                const { parent } = view.state.selection.$from;
+                // On an empty line the menu opens right there.
+                const here = parent.type.name === "paragraph" && !parent.content.size;
+                autoSlash.current =
+                  here || !spot ? view.state.selection.from : addAfter(view, spot);
+                view.dispatch(view.state.tr.insertText("/"));
+              }}
+              onKind={(kind) => turnInto(view, kind)}
+              onMark={mark}
+              onLink={startLink}
+              onUndo={() => run(callCommand(undoCommand.key))}
+              onRedo={() => run(callCommand(redoCommand.key))}
+              onDone={() => view.dom.blur()}
+            />
+          )}
         </>
       )}
     </div>
@@ -738,7 +865,7 @@ export function DocsEditor({
 
 /** Opens what a link points at. A page opens here, and another site in its own tab. */
 function openLink(info: LinkInfo): boolean {
-  if (info.kind === "page" && info.page.route) navigate(info.page.route);
+  if (info.kind === "page" && info.page.route) navigate(info.page.route, info.section);
   else if (info.kind === "site") window.open(info.url, "_blank", "noopener,noreferrer");
   else return false;
   return true;

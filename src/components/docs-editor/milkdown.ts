@@ -15,10 +15,12 @@ import { history } from "@milkdown/plugin-history";
 import { upload } from "@milkdown/plugin-upload";
 import {
   commonmark,
+  headingSchema,
   paragraphSchema,
   remarkPreserveEmptyLinePlugin,
 } from "@milkdown/preset-commonmark";
 import { extendListItemSchemaForTask, gfm } from "@milkdown/preset-gfm";
+import type { Node } from "@milkdown/prose/model";
 import type { NodeViewConstructor } from "@milkdown/prose/view";
 import { getMarkdown } from "@milkdown/utils";
 
@@ -26,6 +28,19 @@ import { markdownStyle } from "@core/markdown/style";
 
 import { callout } from "./callout";
 import { codeColors } from "./code-colors";
+
+/**
+ * A line without the spaces at its ends. They mean nothing on a page, and Markdown can only
+ * keep them as codes like `&#x20;`. Spaces inside code are somebody's code.
+ */
+function trimmed(node: Node): Node {
+  const { size } = node.content;
+  const isCode = (child: Node | null) => !!child?.marks.some((m) => m.type.name === "inlineCode");
+  const text = node.textBetween(0, size, undefined, "\ufffc");
+  const start = isCode(node.firstChild) ? 0 : size - text.trimStart().length;
+  const end = isCode(node.lastChild) ? size : Math.max(start, text.trimEnd().length);
+  return start || end < size ? node.cut(start, end) : node;
+}
 
 /**
  * Milkdown keeps an empty line by writing `<br />` into the file. Nobody wants that in their
@@ -38,8 +53,20 @@ const paragraph = paragraphSchema.extendSchema((prev) => (ctx) => {
     toMarkdown: {
       ...base.toMarkdown,
       runner: (state, node) => {
-        if (node.content.size) base.toMarkdown.runner(state, node);
+        const line = trimmed(node);
+        if (line.content.size) base.toMarkdown.runner(state, line);
       },
+    },
+  };
+});
+
+const heading = headingSchema.extendSchema((prev) => (ctx) => {
+  const base = prev(ctx);
+  return {
+    ...base,
+    toMarkdown: {
+      ...base.toMarkdown,
+      runner: (state, node) => base.toMarkdown.runner(state, trimmed(node)),
     },
   };
 });
@@ -106,6 +133,7 @@ export function createDocsEditor({
     .use(plainCommonmark)
     .use(gfm)
     .use(paragraph)
+    .use(heading)
     .use(listItem)
     .use(callout)
     .use(history)

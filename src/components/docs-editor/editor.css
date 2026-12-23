@@ -96,6 +96,9 @@
   .docs-editor-drop-line {
     @apply z-30 rounded-full;
   }
+  [data-page-over] .docs-editor-drop-line {
+    @apply hidden!;
+  }
 
   /* Cells chosen by dragging over them. */
   .docs-prose .selectedCell {

@@ -40,10 +40,6 @@ export function useAddress() {
   return address;
 }
 
-export function useRoute() {
-  return useAddress().route;
-}
-
 export function navigate(route: string, section?: string | null) {
   const to = section ? `${route}--${section}` : route;
   if (window.location.hash === `#${to}` || (now().route === route && !now().section && !section)) {
@@ -57,4 +53,9 @@ export function navigate(route: string, section?: string | null) {
 
 export function href(route: string) {
   return `#${route}`;
+}
+
+/** The whole address of a page, or of one section on it, for sending to somebody. */
+export function addressOf(route: string, section?: string | null) {
+  return `${window.location.href.split("#")[0]}#${route}${section ? `--${section}` : ""}`;
 }

@@ -8,8 +8,10 @@ import { Dot, linkClass } from "@/components/common";
 import { ToolLogo } from "@/components/tool-logo";
 import { docsProjects, questions } from "@/data/workspace";
 import { useInbox, type InboxItem } from "@/lib/inbox";
+import { glow } from "@/lib/glow";
 import type { ProjectId } from "@/lib/projects";
 import { readersOf } from "@/lib/readers";
+import { shared } from "@/lib/shared";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { headingIds, type Heading } from "@core/markdown/outline";
@@ -35,11 +37,13 @@ export function scrollRoot() {
   return panel && getComputedStyle(panel).overflowY !== "visible" ? panel : null;
 }
 
+/** The section the reader asked for. It stays selected until they scroll on their own. */
+const pinned = shared<string | null>(null);
+
 /** Which section sits under the top bar. */
 export function useScrollSpy(ids: string[]) {
-  const [active, setActive] = React.useState(ids[0]);
-  // A clicked section stays selected until the reader scrolls on their own.
-  const pinned = React.useRef<string | null>(null);
+  const [measured, setActive] = React.useState(ids[0]);
+  const asked = pinned.use();
   const key = ids.join(" ");
 
   React.useEffect(() => {
@@ -47,7 +51,6 @@ export function useScrollSpy(ids: string[]) {
     let frame = 0;
     const measure = () => {
       frame = 0;
-      if (pinned.current) return;
       let current = list[0];
       for (const id of list) {
         const top = sectionEl(id)?.getBoundingClientRect().top;
@@ -61,9 +64,7 @@ export function useScrollSpy(ids: string[]) {
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(measure);
     };
-    const release = () => {
-      pinned.current = null;
-    };
+    const release = () => pinned.set(null);
     measure();
     // Scrolling doesn't bubble, so listen on the way down for whichever box it is.
     document.addEventListener("scroll", schedule, { passive: true, capture: true });
@@ -82,12 +83,11 @@ export function useScrollSpy(ids: string[]) {
   }, [key]);
 
   const jump = React.useCallback((id: string) => {
-    pinned.current = id;
-    setActive(id);
+    pinned.set(id);
     sectionEl(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
 
-  return [active, jump] as const;
+  return [asked && ids.includes(asked) ? asked : measured, jump] as const;
 }
 
 /**
@@ -96,6 +96,7 @@ export function useScrollSpy(ids: string[]) {
  */
 export function SectionLanding({ section }: { section: string | null }) {
   React.useEffect(() => {
+    pinned.set(section);
     if (!section) return;
     const until = Date.now() + 4000;
     let timer = 0;
@@ -103,11 +104,7 @@ export function SectionLanding({ section }: { section: string | null }) {
       const el = sectionEl(section);
       if (el) {
         el.scrollIntoView({ block: "start" });
-        el.classList.remove("is-landed");
-        // Reading its size makes the browser notice the class was gone, so the glow plays again.
-        void el.offsetWidth;
-        el.classList.add("is-landed");
-        timer = window.setTimeout(() => el.classList.remove("is-landed"), 1800);
+        glow(el);
       } else if (Date.now() < until) timer = window.setTimeout(look, 60);
     };
     look();

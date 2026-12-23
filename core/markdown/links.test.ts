@@ -2,7 +2,14 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { handbookFixtures } from "./fixtures";
 import { splitFrontmatter } from "./frontmatter";
-import { linkContext, linksIn, relativeLink, resolveLink, rewriteLinks } from "./links";
+import {
+  linkContext,
+  linkSection,
+  linksIn,
+  relativeLink,
+  resolveLink,
+  rewriteLinks,
+} from "./links";
 
 describe("relativeLink", () => {
   it("climbs out of the folder for pages elsewhere", () => {
@@ -44,6 +51,17 @@ describe("resolveLink", () => {
   it("is the inverse of relativeLink", () => {
     const to = "docs/quality/accessibility-review.md";
     expect(resolveLink(from, relativeLink(from, to))).toBe(to);
+  });
+});
+
+describe("linkSection", () => {
+  it("reads the section a link goes to", () => {
+    expect(linkSection("../team/a.md#dates-and-times")).toBe("dates-and-times");
+    expect(linkSection("#dates")).toBe("dates");
+    expect(linkSection("../team/a.md")).toBeNull();
+    expect(linkSection("../team/a.md#")).toBeNull();
+    // Half an escape isn't one, so it's taken as written.
+    expect(linkSection("#50%-off")).toBe("50%-off");
   });
 });
 

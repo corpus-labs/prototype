@@ -7,7 +7,9 @@ import type { EditorView } from "@milkdown/prose/view";
 
 import { CALLOUT_TONES, type CalloutTone } from "@core/markdown/callouts";
 import { relativeLink } from "@core/markdown/links";
+import type { Heading } from "@core/markdown/outline";
 import { isMod } from "@/lib/keys";
+import { parseHash } from "@/lib/router";
 
 import {
   addAfter,
@@ -101,6 +103,12 @@ export function handleKeys(
       state.tr.setNodeMarkup($from.before(depth), undefined, { ...item.attrs, checked }),
     );
     return true;
+  }
+
+  // An image is selected. Enter carries on after it, and typing doesn't replace it.
+  if (selection instanceof NodeSelection && selection.node.type.name === "image" && spot) {
+    if (key === "Enter") addAfter(view, spot);
+    return key === "Enter" || (key.length === 1 && !mod && !event.ctrlKey);
   }
 
   // A whole block is selected, so keys move between blocks instead of letters.
@@ -266,11 +274,23 @@ export function handleTyping(
 }
 
 /** Puts a page's name at the cursor, linked to it. */
-export function insertPageLink(view: EditorView, pagePath: string, page: LinkTarget) {
+export function insertPageLink(
+  view: EditorView,
+  pagePath: string,
+  page: LinkTarget,
+  section?: Heading,
+) {
   const { schema, tr } = view.state;
-  const link = schema.marks.link.create({ href: relativeLink(pagePath, page.path) });
-  tr.replaceSelectionWith(schema.text(page.title || "Untitled", [link]), false);
+  const link = schema.marks.link.create({ href: linkTo(pagePath, page, section?.id) });
+  const words = section?.text || page.title || "Untitled";
+  tr.replaceSelectionWith(schema.text(words, [link]), false);
   view.dispatch(tr.removeStoredMark(link.type).scrollIntoView());
+}
+
+/** The address as the file has it. A link inside one page is only the section. */
+function linkTo(pagePath: string, page: LinkTarget, section?: string | null) {
+  const path = page.path === pagePath ? "" : relativeLink(pagePath, page.path);
+  return section ? `${path}#${section}` : path || page.path.split("/").at(-1)!;
 }
 
 /**
@@ -287,10 +307,12 @@ export function handleAddress(
   if (!/^(https?:\/\/|mailto:)\S+$/i.test(address)) return false;
   const { from, to, empty, $from, $to } = view.state.selection;
   if ($from.parent.type.name === "code_block") return false;
-  const route = address.split("#")[1];
-  const page = route ? pages.find((p) => p.route === route) : undefined;
+  const url = new URL(address);
+  const { route, section } = parseHash(url.hash);
+  const page =
+    url.origin === window.location.origin ? pages.find((p) => p.route === route) : undefined;
   if (!empty && $from.sameParent($to)) {
-    const href = page ? relativeLink(pagePath, page.path) : address;
+    const href = page ? linkTo(pagePath, page, section) : address;
     const { link } = view.state.schema.marks;
     view.dispatch(
       view.state.tr.removeMark(from, to, link).addMark(from, to, link.create({ href })),
@@ -298,6 +320,7 @@ export function handleAddress(
     return true;
   }
   if (!page || !empty) return false;
-  insertPageLink(view, pagePath, page);
+  const heading = page.sections?.().find((h) => h.id === section);
+  insertPageLink(view, pagePath, page, heading);
   return true;
 }

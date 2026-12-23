@@ -4,6 +4,7 @@ import * as React from "react";
 import type { EditorView } from "@milkdown/prose/view";
 
 import { relativeLink } from "@core/markdown/links";
+import type { Heading } from "@core/markdown/outline";
 import { cn } from "@/lib/utils";
 
 import { FileTextIcon, LinkIcon, type EditorIcon } from "./icons";
@@ -16,6 +17,8 @@ export type LinkTarget = {
   description?: string;
   /** Where it opens in the app. */
   route?: string;
+  /** Its headings, for links to one of them. Read when they're asked for. */
+  sections?: () => Heading[];
 };
 
 /** One row of a menu. */
@@ -70,6 +73,7 @@ export function ranked<T extends { label: string; words?: string }>(items: T[], 
 export function Menu({
   label,
   items,
+  room,
   active,
   empty,
   onActive,
@@ -77,6 +81,8 @@ export function Menu({
 }: {
   label: string;
   items: MenuItem[];
+  /** How tall it can be before it runs into something. */
+  room: number;
   active: number;
   empty: string;
   onActive: (index: number) => void;
@@ -96,7 +102,8 @@ export function Menu({
       ref={list}
       role="listbox"
       aria-label={label}
-      className="max-h-[min(21rem,50svh)] w-68 overflow-y-auto overscroll-contain rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 [scrollbar-width:thin]"
+      style={{ maxHeight: room }}
+      className="w-68 overflow-y-auto overscroll-contain rounded-xl bg-popover p-1 text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10 [scrollbar-width:thin]"
     >
       {items.length === 0 && <p className="px-2 py-1.5 text-muted-foreground">{empty}</p>}
       {items.map((item, i) => (
@@ -116,7 +123,7 @@ export function Menu({
             onMouseMove={() => i !== active && onActive(i)}
             onClick={() => onChoose(item)}
             className={cn(
-              "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none",
+              "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none pointer-coarse:h-10",
               i === active && "bg-accent text-accent-foreground",
             )}
           >
@@ -214,7 +221,7 @@ export function LinkForm({
             onMouseMove={() => setActive(i)}
             onClick={() => pick(i)}
             className={cn(
-              "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none",
+              "flex h-8 w-full items-center gap-2.5 rounded-lg px-2 text-left outline-none pointer-coarse:h-10",
               i === active && "bg-accent text-accent-foreground",
             )}
           >

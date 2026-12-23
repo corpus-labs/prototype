@@ -21,6 +21,7 @@ const GROUPS: [string, [string, string][]][] = [
     [
       ["Add a block", "/"],
       ["Link to a page", "[["],
+      ["Link to a section of it", "[[ then #"],
       ["Bold", `${MOD}B`],
       ["Italic", `${MOD}I`],
       ["Code", `${MOD}E`],

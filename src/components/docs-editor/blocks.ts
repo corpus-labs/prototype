@@ -15,6 +15,8 @@ import {
 import { canJoin } from "@milkdown/prose/transform";
 import type { EditorView } from "@milkdown/prose/view";
 
+import { headingIds, type Heading } from "@core/markdown/outline";
+
 /** A block and where it starts. An item of a list is a block of its own, as it is in Notion. */
 export type BlockSpot = { pos: number; node: Node };
 
@@ -68,6 +70,18 @@ export function allBlocks(doc: Node): BlockSpot[] {
   doc.forEach((node, pos) => {
     if (isList(node)) walk(node, pos + 1);
     else out.push({ pos, node });
+  });
+  return out;
+}
+
+/** The page's headings as they are now, with the ids links to them use. */
+export function headingsOf(doc: Node): (Heading & { pos: number })[] {
+  const idFor = headingIds();
+  const out: (Heading & { pos: number })[] = [];
+  doc.forEach((node, pos) => {
+    if (node.type.name !== "heading") return;
+    const text = node.textContent.trim();
+    out.push({ id: idFor(text), text, depth: node.attrs.level as number, pos });
   });
   return out;
 }

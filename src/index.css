@@ -370,6 +370,10 @@ body::before {
   .docs-prose > :first-child {
     @apply mt-0;
   }
+  /* A link to a heading stops below the top bar. */
+  .docs-prose :is(h1, h2, h3, h4, h5, h6) {
+    @apply scroll-mt-20;
+  }
   .docs-prose ul {
     @apply list-disc pl-6;
   }

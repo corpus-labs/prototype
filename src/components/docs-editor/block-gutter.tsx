@@ -5,6 +5,7 @@ import * as React from "react";
 import { createPortal } from "react-dom";
 import type { EditorView } from "@milkdown/prose/view";
 
+import { copyText } from "@/components/common";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,6 +17,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { toast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ALT, MOD, SHIFT } from "@/lib/keys";
 import { cn } from "@/lib/utils";
@@ -35,6 +37,7 @@ import {
   ArrowUpIcon,
   CopyIcon,
   GripIcon,
+  LinkIcon,
   PlusIcon,
   TextIcon,
   TrashIcon,
@@ -152,12 +155,15 @@ export function BlockGutter({
   host,
   mdx,
   onAdd,
+  linkTo,
 }: {
   view: EditorView;
   /** The element the editor is in. The gutter is placed inside it. */
   host: HTMLElement;
   mdx: boolean;
   onAdd: (spot: BlockSpot) => void;
+  /** The address of a heading, on a page that has one. */
+  linkTo?: (spot: BlockSpot) => string;
 }) {
   const [place, setPlace] = React.useState<Place | null>(null);
   const [open, setOpen] = React.useState(false);
@@ -214,7 +220,7 @@ export function BlockGutter({
     markBlock(view, next && place ? { pos: place.pos, as: "picked" } : null);
   };
   /** Runs one action on the block, then gives the text its focus back. */
-  const act = (run: (spot: BlockSpot) => void) => () => {
+  const act = (run: (spot: BlockSpot) => unknown) => () => {
     const now = spot();
     openMenu(false);
     if (now) run(now);
@@ -427,6 +433,16 @@ export function BlockGutter({
                 Duplicate
                 <DropdownMenuShortcut>{MOD}D</DropdownMenuShortcut>
               </DropdownMenuItem>
+              {here?.node.type.name === "heading" && linkTo && (
+                <DropdownMenuItem
+                  onClick={act(async (now) => {
+                    if (await copyText(linkTo(now))) toast.add({ title: "Link copied" });
+                  })}
+                >
+                  <LinkIcon />
+                  Copy link to this section
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 disabled={!here || !canMove(view.state.doc, here, -1)}
                 onClick={act((now) => moveBlock(view, now, -1))}

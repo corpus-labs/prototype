@@ -107,50 +107,6 @@ export function Section({
   );
 }
 
-/**
- * The quiet column beside a page's main work: facts, counts, and settings at a glance.
- * It sits to the right on wide screens, split off by one rule, and drops under the work on smaller ones.
- */
-export function SideRail({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <aside
-      className={cn(
-        "grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-6 lg:sticky lg:top-20 lg:self-start lg:border-l lg:pl-8",
-        className,
-      )}
-    >
-      {children}
-    </aside>
-  );
-}
-
-/** One block in the side rail: a small label, an optional aside, then its content. Rules between blocks, no boxes. */
-export function RailBlock({
-  title,
-  aside,
-  children,
-}: {
-  title: string;
-  aside?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <section className="min-w-0 border-t pt-5 first:border-t-0 first:pt-0">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-medium">{title}</h2>
-        {aside && <div className="text-[13px] text-muted-foreground">{aside}</div>}
-      </div>
-      <div className="mt-3">{children}</div>
-    </section>
-  );
-}
-
 /** Label and value pairs on one line that wraps. Replaces rows of stat boxes. */
 export function Facts({
   items,
@@ -618,28 +574,6 @@ export function ChoiceTile({
       )}
       {...props}
     />
-  );
-}
-
-export function Meter({
-  value,
-  total,
-  className,
-}: {
-  value: number;
-  total: number;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn("h-1.5 overflow-hidden rounded-full bg-muted", className)}
-      role="presentation"
-    >
-      <div
-        className="h-full rounded-full bg-foreground/80"
-        style={{ width: `${(value / total) * 100}%` }}
-      />
-    </div>
   );
 }
 

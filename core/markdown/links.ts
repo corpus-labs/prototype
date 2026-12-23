@@ -44,6 +44,17 @@ export function resolveLink(from: string, href: string): string | null {
   return out.join("/");
 }
 
+/** The section a link goes to, from after its #, or null. */
+export function linkSection(href: string): string | null {
+  const at = href.indexOf("#");
+  const id = at < 0 ? "" : href.slice(at + 1);
+  try {
+    return decodeURIComponent(id) || null;
+  } catch {
+    return id;
+  }
+}
+
 /** Every link target in a page body, in the order they appear. */
 export function linksIn(body: string): string[] {
   const out: string[] = [];

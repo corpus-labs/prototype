@@ -7,14 +7,14 @@ import { TextSelection } from "@milkdown/prose/state";
 import type { EditorView } from "@milkdown/prose/view";
 
 import { copyText } from "@/components/common";
-import { resolveLink } from "@core/markdown/links";
+import { linkSection, resolveLink } from "@core/markdown/links";
 import { cn } from "@/lib/utils";
 
 import { CheckIcon, CopyIcon, OpenIcon, UnlinkIcon } from "./icons";
 import type { LinkTarget } from "./menus";
 
 export type LinkInfo =
-  | { kind: "page"; page: LinkTarget }
+  | { kind: "page"; page: LinkTarget; section: string | null }
   | { kind: "missing"; path: string }
   | { kind: "site"; url: URL }
   | { kind: "other" };
@@ -28,10 +28,11 @@ export function readLink(href: string, pagePath: string, pages: LinkTarget[]): L
       return { kind: "other" };
     }
   }
-  const path = resolveLink(pagePath, href);
+  // A link that's only a section is to this page.
+  const path = href.startsWith("#") ? pagePath : resolveLink(pagePath, href);
   if (!path) return { kind: "other" };
   const page = pages.find((p) => p.path === path);
-  return page ? { kind: "page", page } : { kind: "missing", path };
+  return page ? { kind: "page", page, section: linkSection(href) } : { kind: "missing", path };
 }
 
 export function LinkCard({
@@ -116,6 +117,8 @@ export function LinkCard({
 
   if (!at) return null;
   const info = readLink(at.href, pagePath, pages);
+  const named = info.kind === "page" && info.section ? info.page.sections?.() : undefined;
+  const heading = named?.find((h) => info.kind === "page" && h.id === info.section);
 
   /** The link's range in the document, from the element under the pointer. */
   const range = () => {
@@ -165,12 +168,24 @@ export function LinkCard({
         >
           {info.kind === "page" ? (
             <>
-              <span className="block text-xs text-muted-foreground">{info.page.folder}</span>
-              <span className="mt-0.5 block font-medium">{info.page.title || "Untitled"}</span>
-              {info.page.description && (
-                <span className="mt-0.5 line-clamp-2 text-pretty text-muted-foreground">
-                  {info.page.description}
+              <span className="block text-xs text-muted-foreground">
+                {info.page.folder}
+                {heading && `, ${info.page.title}`}
+              </span>
+              <span className="mt-0.5 block font-medium">
+                {heading?.text || info.page.title || "Untitled"}
+              </span>
+              {named && !heading ? (
+                <span className="mt-0.5 block text-pretty text-warn">
+                  Its section was renamed or removed, so this opens at the top.
                 </span>
+              ) : (
+                !heading &&
+                info.page.description && (
+                  <span className="mt-0.5 line-clamp-2 text-pretty text-muted-foreground">
+                    {info.page.description}
+                  </span>
+                )
               )}
             </>
           ) : info.kind === "missing" ? (

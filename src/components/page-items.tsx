@@ -22,7 +22,7 @@ import { toast } from "@/components/ui/toast";
 import { dirOf, folderName } from "@/data/handbook-pages";
 import { discard, duplicate, moveTo, remove } from "@/lib/page-actions";
 import type { WorkingPage, WorkingProject } from "@/lib/pages";
-import { navigate } from "@/lib/router";
+import { addressOf, navigate } from "@/lib/router";
 
 export function PageItems({
   project,
@@ -70,8 +70,7 @@ export function PageItems({
       {onRename && (
         <DropdownMenuItem
           onClick={async () => {
-            const url = `${window.location.href.split("#")[0]}#${own}`;
-            if (await copyText(url)) toast.add({ title: "Link copied" });
+            if (await copyText(addressOf(own))) toast.add({ title: "Link copied" });
           }}
         >
           <LinkIcon />

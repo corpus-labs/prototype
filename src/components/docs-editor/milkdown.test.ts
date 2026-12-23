@@ -6,7 +6,7 @@ import { callCommand } from "@milkdown/utils";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { componentFiles, drafts, guidelineFiles } from "@/data/workspace";
-import { handbookFixtures } from "@core/markdown/fixtures";
+import { handbookFixtures, pageFixtures } from "@core/markdown/fixtures";
 import { splitFrontmatter } from "@core/markdown/frontmatter";
 import { normalizeMarkdown } from "@core/markdown/normalize";
 import { createDocsEditor, readMarkdown } from "./milkdown";
@@ -40,7 +40,7 @@ afterEach(async () => {
 });
 
 describe("docs editor round-trip", () => {
-  for (const [path, source] of handbookFixtures) {
+  for (const [path, source] of pageFixtures) {
     it(`reads back ${path} exactly as it loaded it`, async () => {
       const { body } = splitFrontmatter(source);
       expect(readMarkdown(await open(body))).toBe(body);
@@ -63,6 +63,33 @@ describe("docs editor round-trip", () => {
     expect(after.filter((line, i) => line !== before[i])).toEqual([
       "- Open the preview link on a phone before merging.",
     ]);
+  });
+
+  it("leaves out the spaces typed at either end of a line", async () => {
+    const editor = await open("One two.\n\n## Three\n\n- Four\n");
+    const type = (needle: string, text: string) => {
+      const at = positionAfter(editor, needle);
+      editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        view.dispatch(view.state.tr.insertText(text, at));
+      });
+    };
+    type("two.", "  ");
+    type("Three", " ");
+    type("Four", " ");
+    expect(readMarkdown(editor)).toBe("One two.\n\n## Three\n\n- Four\n");
+    // Split in the middle, the second half starts with the space that was between the words.
+    const at = positionAfter(editor, "One");
+    editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      view.dispatch(view.state.tr.split(at));
+    });
+    expect(readMarkdown(editor)).toBe("One\n\ntwo.\n\n## Three\n\n- Four\n");
+  });
+
+  it("keeps the spaces inside code", async () => {
+    const body = "`  indented`\n";
+    expect(readMarkdown(await open(body))).toBe(body);
   });
 
   it("writes new italics in the house style", async () => {
