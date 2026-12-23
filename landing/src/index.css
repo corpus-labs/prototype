@@ -26,9 +26,9 @@
 }
 
 /*
- * The product's light palette, as in the deck: Tailwind neutral for ink and
- * lines, and the product's good, bad, and warn signals. Green is the one
- * accent, and it only ever means "this works".
+ * The product's light palette: ink, canvas, and lines from Tailwind's mist, the
+ * same gray the product starts with. There's no brand color. Green, red, and
+ * amber are the product's signals, and they only ever mean good, bad, and warn.
  */
 @theme {
   --font-sans:
@@ -36,17 +36,53 @@
   --font-mono:
     "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --color-ink: var(--color-neutral-950);
-  --color-muted: var(--color-neutral-500);
-  --color-faint: var(--color-neutral-400);
-  --color-line: var(--color-neutral-200);
-  --color-subtle: var(--color-neutral-50);
+  --color-ink: var(--color-mist-950);
+  --color-muted: var(--color-mist-600);
+  --color-faint: var(--color-mist-500);
+  --color-line: var(--color-mist-200);
+  --color-subtle: var(--color-mist-50);
+  --color-canvas: var(--color-mist-100);
 
   --color-good: var(--color-emerald-600);
   --color-good-soft: var(--color-emerald-50);
   --color-bad: var(--color-red-600);
   --color-bad-soft: var(--color-red-50);
   --color-warn: var(--color-amber-600);
+
+  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* A passing ring of light: the sentence going out from the star to each petal. */
+  --animate-ripple: ripple 1.15s var(--ease-out-soft) forwards;
+  @keyframes ripple {
+    from {
+      transform: scale(0.28);
+      opacity: 1;
+    }
+    to {
+      transform: scale(1.35);
+      opacity: 0;
+    }
+  }
+  /* The mark opening on load, a quarter of its own symmetry. */
+  --animate-bloom: bloom 1.1s var(--ease-out-soft) both;
+  @keyframes bloom {
+    from {
+      transform: rotate(-45deg) scale(0.72);
+      opacity: 0;
+    }
+  }
+  --animate-appear: appear 0.7s ease-out both;
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+  --animate-caret: caret 1.1s step-end infinite;
+  @keyframes caret {
+    50% {
+      opacity: 0;
+    }
+  }
 }
 
 :root {
@@ -84,17 +120,73 @@
     cursor: pointer;
   }
   ::selection {
-    background: var(--color-neutral-200);
+    background: var(--color-mist-300);
   }
 }
 
 @layer components {
-  /* A product screenshot: a plain bordered object, the way the product frames previews. */
+  /* A framed object: a page, a session, a screenshot. */
   .shot {
     border-radius: 14px;
     box-shadow:
-      0 0 0 1px rgb(0 0 0 / 0.08),
-      0 1px 2px rgb(0 0 0 / 0.04),
-      0 24px 60px -24px rgb(0 0 0 / 0.18);
+      0 0 0 1px rgb(9 11 12 / 0.08),
+      0 1px 2px rgb(9 11 12 / 0.04),
+      0 24px 60px -28px rgb(9 11 12 / 0.22);
+  }
+
+  /*
+   * The visitor's sentence, wherever a reader repeats it. The same quiet highlight
+   * everywhere, so the words are easy to follow down the page.
+   */
+  .said {
+    border-radius: 0.2em;
+    background: color-mix(in oklab, currentColor 9%, transparent);
+    box-shadow: 0 0 0 0.16em color-mix(in oklab, currentColor 9%, transparent);
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+  }
+
+  /* The slider in the pricing comparison: a hairline and an ink disc. */
+  .range {
+    appearance: none;
+    height: 28px;
+    width: 100%;
+    background:
+      linear-gradient(var(--color-ink), var(--color-ink)) 0 50% / var(--at, 50%) 2px no-repeat,
+      linear-gradient(var(--color-mist-300), var(--color-mist-300)) 0 50% / 100% 2px no-repeat;
+    outline: none;
+    cursor: pointer;
+  }
+  .range::-webkit-slider-thumb {
+    appearance: none;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 7px solid var(--color-ink);
+    background: #fff;
+  }
+  .range::-moz-range-thumb {
+    box-sizing: border-box;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 7px solid var(--color-ink);
+    background: #fff;
+  }
+  .range:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 5px var(--color-mist-300);
+  }
+  .range:focus-visible::-moz-range-thumb {
+    box-shadow: 0 0 0 5px var(--color-mist-300);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

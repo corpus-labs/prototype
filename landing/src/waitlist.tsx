@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { CONFIG, JOBS, type JobId } from "./config";
 import { cn } from "./lib/utils";
-import { Dot } from "./ui";
+import { BUTTON, Dot } from "./ui";
 import { visit, write } from "./visit";
 
 /* The waitlist, shared by every form on the page --------------------------- */
@@ -85,7 +85,16 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /* The form ----------------------------------------------------------------- */
 
-export function WaitlistForm({ id, className }: { id: string; className?: string }) {
+export function WaitlistForm({
+  id,
+  className,
+  onInk,
+}: {
+  id: string;
+  className?: string;
+  /** Set on a dark section, where the button and the note turn light. */
+  onInk?: boolean;
+}) {
   const s = useWaitlist();
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
@@ -140,22 +149,34 @@ export function WaitlistForm({ id, className }: { id: string; className?: string
           onChange={(e) => setEmail(e.target.value)}
           aria-invalid={error ? true : undefined}
           aria-describedby={`email-${id}-note`}
-          className="h-12 w-full min-w-0 rounded-xl border sm:w-auto sm:flex-1 bg-white px-4 text-[16px] shadow-xs transition outline-none placeholder:text-faint focus:border-neutral-400 focus:ring-4 focus:ring-neutral-200 aria-invalid:border-bad"
+          className={cn(
+            "h-13 w-full min-w-0 rounded-xl border bg-white px-4 text-[16px] text-ink transition outline-none placeholder:text-faint focus:ring-4 aria-invalid:border-bad sm:w-auto sm:flex-1",
+            onInk
+              ? "border-transparent focus:ring-white/25"
+              : "border-mist-300 focus:border-mist-400 focus:ring-mist-300/70",
+          )}
         />
         <button
           type="submit"
           disabled={sending}
-          className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-ink px-5 text-[15.5px] font-medium text-white transition hover:bg-neutral-800 focus-visible:ring-4 focus-visible:ring-neutral-300 focus-visible:outline-none disabled:opacity-70"
+          className={cn(
+            BUTTON,
+            "h-13 shrink-0 px-6 text-[16px] disabled:bg-mist-700 disabled:text-white",
+            onInk && "bg-white text-ink hover:bg-mist-200 focus-visible:ring-white/30",
+          )}
         >
           {sending && (
-            <span className="size-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
+            <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" />
           )}
           {sending ? "Joining" : "Join the waitlist"}
         </button>
       </div>
       <p
         id={`email-${id}-note`}
-        className={cn("mt-3 text-[14px]", error ? "text-bad" : "text-muted")}
+        className={cn(
+          "mt-3 text-[14px]",
+          onInk ? (error ? "text-red-300" : "text-mist-400") : error ? "text-bad" : "text-muted",
+        )}
         aria-live="polite"
       >
         {error ?? `One email when the private beta opens in ${CONFIG.betaOpens}. No spam.`}
@@ -187,10 +208,8 @@ function Choice({
       onClick={onClick}
       aria-pressed={selected}
       className={cn(
-        "h-9 rounded-lg border px-3.5 text-[14.5px] transition focus-visible:ring-4 focus-visible:ring-neutral-200 focus-visible:outline-none",
-        selected
-          ? "border-ink bg-ink text-white"
-          : "bg-white hover:border-neutral-300 hover:bg-subtle",
+        "h-9 rounded-lg border px-3.5 text-[14.5px] transition focus-visible:ring-4 focus-visible:ring-mist-300 focus-visible:outline-none",
+        selected ? "border-ink bg-ink text-white" : "bg-white hover:border-mist-400",
       )}
     >
       {children}
@@ -205,7 +224,7 @@ function FollowUp({ className }: { className?: string }) {
     send({ email: s.email ?? "", ...fields }).catch(() => {});
   };
   return (
-    <div className={cn("rounded-2xl border bg-subtle p-5 sm:p-6", className)} aria-live="polite">
+    <div className={cn("shot bg-white p-5 text-ink sm:p-6", className)} aria-live="polite">
       <Dot tone="good" className="text-[16px] font-medium">
         You’re on the list
       </Dot>
