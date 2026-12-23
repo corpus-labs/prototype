@@ -14,3 +14,6 @@ export function ago(at: number, now = Date.now()): string {
     year: "numeric",
   });
 }
+
+/** How often something happened, in words: "once", "9 times". */
+export const times = (n: number) => (n === 1 ? "once" : `${n} times`);

@@ -5,11 +5,14 @@
 // See docs/decisions/proposed-library-and-inbox.md.
 import { z } from "zod";
 
-import { drafts as componentDrafts, handbook, helpCenter } from "@/data/workspace";
+import { docsProjects, drafts as componentDrafts, handbook, helpCenter } from "@/data/workspace";
 import { savedNotes } from "@/data/plugins";
-import { docsProjectNow, useDocsProjects } from "@/lib/pages";
+import { docsProjectNow, useDocsProjects, type DocsId } from "@/lib/pages";
 import { kept } from "@/lib/shared";
 import { SAMPLE_FILES, useStore } from "@/lib/store";
+import { answerFrom } from "@/lib/support";
+import { words } from "@/lib/words";
+import { freeSlug, slug } from "@core/markdown/slug";
 
 /** Where an answer lands: a component's MDX file, or a docs page. */
 export type InboxTarget =
@@ -28,6 +31,8 @@ export type InboxItem = {
   /** Notes: the tool and the person that saved it, and when. */
   from?: string;
   target?: InboxTarget;
+  /** Without a target, the page an answer most likely goes on, for whoever writes it to check. */
+  near?: string;
   /**
    * Markdown to add to the target. For questions, `source` is what the AI drafted it
    * from; for notes, who saved it. `summary` says what the change adds.
@@ -53,6 +58,61 @@ export const setAnswer = (id: string, text: string | null) =>
     return text === null ? rest : { ...rest, [id]: text };
   });
 
+const askedSchema = z.object({
+  /** Also the end of its route. A question the sample already has keeps the sample's id. */
+  id: z.string(),
+  project: z.enum(["handbook", "help"]),
+  text: z.string(),
+  count: z.number(),
+  near: z.string().optional(),
+});
+
+/** Questions put to a published site or its bot, in this browser, that no page answered. */
+export const asked = kept("corpus.asked", z.array(askedSchema), []);
+
+/** Short enough for an address, and never cut in the middle of a word. */
+function shortSlug(text: string, most = 48) {
+  const whole = slug(text);
+  if (whole.length <= most) return whole;
+  const cut = whole.lastIndexOf("-", most);
+  return whole.slice(0, cut > 0 ? cut : most);
+}
+
+/** The same question, whatever the small words and the punctuation. */
+function alike(a: string, b: string) {
+  const asked = words(a).join(" ");
+  return a === b || (asked !== "" && asked === words(b).join(" "));
+}
+
+/**
+ * Puts a question nobody could answer in the inbox, or counts it once more if it's there.
+ * Returns the inbox item's id.
+ */
+export function noteUnanswered(project: DocsId, question: string, near?: string): string {
+  const clean = question.replace(/\s+/g, " ").trim().slice(0, 240);
+  const text = clean.charAt(0).toUpperCase() + clean.slice(1);
+  const list = asked.get();
+  const known = list.find((q) => q.project === project && alike(q.text, text));
+  const sample = docsProjects
+    .find((p) => p.id === project)!
+    .questions.find((q) => q.status === "gap" && alike(q.text, text));
+  const id =
+    known?.id ??
+    sample?.id ??
+    freeSlug(
+      `asked-${shortSlug(text) || "question"}`,
+      list.map((q) => q.id),
+    );
+  asked.set(
+    known
+      ? list.map((q) => (q === known ? { ...q, count: q.count + 1 } : q))
+      : [...list, { id, project, text: sample?.text ?? text, count: 1, near }],
+  );
+  // Asked again after somebody closed it, so it's open again.
+  markOpen(id);
+  return id;
+}
+
 const rollbackNote = savedNotes.find((n) => n.id === "n-rollback")!;
 const loadingNote = savedNotes.find((n) => n.id === "n-loading")!;
 
@@ -61,6 +121,7 @@ export function useInbox(): InboxItem[] {
   const { files, resolved } = useStore();
   const projects = useDocsProjects();
   const done = handled.use();
+  const more = asked.use();
   const loading = componentDrafts["q-loading"];
   const nesting = componentDrafts["q-nesting"];
   const items: InboxItem[] = [
@@ -104,6 +165,8 @@ export function useInbox(): InboxItem[] {
       title: "Do you offer discounts for nonprofits?",
       project: helpCenter.name,
       asks: 8,
+      // It's about price.
+      near: "licenses",
     },
     {
       id: "q-nesting",
@@ -134,6 +197,18 @@ export function useInbox(): InboxItem[] {
       },
     },
   ];
+  for (const { id, project, text, count, near } of more) {
+    const known = items.find((i) => i.id === id);
+    if (known) {
+      known.asks = (known.asks ?? 0) + count;
+      continue;
+    }
+    // Once a page covers a question, nobody has to answer it. That's worked out, never stored.
+    const home = projects.find((p) => p.id === project)!;
+    if (answerFrom(text, home.pages).kind === "answer") continue;
+    items.push({ id, kind: "question", title: text, project: home.name, asks: count, near });
+  }
+  items.sort((a, b) => (b.asks ?? 0) - (a.asks ?? 0));
   // The page an item belongs on, as it is now. A question outlives a page that was deleted.
   const live = items.map((item): InboxItem => {
     const { target } = item;

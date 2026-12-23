@@ -47,6 +47,7 @@ import { navigate } from "@/lib/router";
 import { marked, search, type Searchable } from "@/lib/search";
 import { kept } from "@/lib/shared";
 import { useStore } from "@/lib/store";
+import { times } from "@/lib/time";
 import { splitFrontmatter } from "@core/markdown/frontmatter";
 
 type Icon = React.ComponentType<{ className?: string }>;
@@ -288,7 +289,7 @@ function Results({ query, route, close }: { query: string; route: string; close:
       </span>
       <span className="truncate">{typed ? <Marked text={i.title} query={typed} /> : i.title}</span>
       <CommandShortcut className="shrink-0 tracking-normal">
-        {i.asks ? `Asked ${i.asks} times` : "To review"}
+        {i.asks ? `Asked ${times(i.asks)}` : "To review"}
       </CommandShortcut>
     </CommandItem>
   );

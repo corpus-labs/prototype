@@ -34,6 +34,7 @@ import { useProjects } from "@/lib/projects";
 import { nameReaders, readersOf } from "@/lib/readers";
 import { navigate } from "@/lib/router";
 import { useStore } from "@/lib/store";
+import { times } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { splitFrontmatter } from "@core/markdown/frontmatter";
 
@@ -93,7 +94,9 @@ function Row({
                 <span className="block text-[17px] leading-5 font-semibold tracking-[-0.02em] tabular">
                   {item.asks}
                 </span>
-                <span className="block text-xs text-muted-foreground">asks</span>
+                <span className="block text-xs text-muted-foreground">
+                  {item.asks === 1 ? "ask" : "asks"}
+                </span>
               </>
             ) : (
               tool && <ToolLogo id={tool} className="mt-px size-[18px]" />
@@ -274,12 +277,11 @@ function Detail({
     if (focus) heading.current?.focus({ preventScroll: true });
   }, [focus]);
 
-  // Without a page, whoever answers picks one. The sample's question is about price, so it
-  // starts on Licenses.
+  // Without a page, whoever answers picks one, starting from the likeliest.
   const projects = useDocsProjects();
   const home = projects.find((p) => p.name === item.project) ?? projects.at(-1)!;
-  const [picked, setPicked] = React.useState("licenses");
-  const page = home.pages.find((p) => p.id === picked) ?? home.pages.at(-1)!;
+  const [picked, setPicked] = React.useState(item.near);
+  const page = home.pages.find((p) => p.id === picked) ?? home.pages[0];
   const place: InboxTarget = target ?? {
     kind: "page",
     projectId: home.id,
@@ -370,10 +372,10 @@ function Detail({
           aria-live="polite"
         >
           {landed
-            ? `Asked ${item.asks} times. The next one gets an answer.`
+            ? `Asked ${times(item.asks)}. The next one gets an answer.`
             : draft
-              ? `Asked ${item.asks} times this week. No page answered it.`
-              : `Asked ${item.asks} times this week. No page or saved note covers it, so Corpus won’t guess. Somebody who knows writes it once.`}
+              ? `Asked ${times(item.asks)} this week. No page answered it.`
+              : `Asked ${times(item.asks)} this week. No page or saved note covers it, so Corpus won’t guess. Somebody who knows writes it once.`}
         </p>
       ) : (
         <p className="mt-3 max-w-[60ch] text-[15px] text-pretty text-muted-foreground">
@@ -612,7 +614,7 @@ export function Inbox({ id }: { id: string | null }) {
             <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.02em]">Inbox</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-pretty text-muted-foreground">
               {questions.length
-                ? `${questions.length} ${questions.length === 1 ? "question" : "questions"} nobody could answer, asked ${asks} times this week.`
+                ? `${questions.length} ${questions.length === 1 ? "question" : "questions"} nobody could answer, asked ${times(asks)} this week.`
                 : notes.length
                   ? `${notes.length} ${notes.length === 1 ? "note" : "notes"} from AI tools to review.`
                   : "Every question this week is handled."}

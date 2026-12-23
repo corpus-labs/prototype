@@ -23,7 +23,7 @@ import { dirOf } from "@/data/handbook-pages";
 import { docsProjects } from "@/data/workspace";
 import { pageLines } from "@/lib/agent-format";
 import { modelLabel, PROVIDER_LABEL } from "@/lib/ai-models";
-import { useInbox } from "@/lib/inbox";
+import { noteUnanswered, useInbox } from "@/lib/inbox";
 import { docsTargets } from "@/lib/link-targets";
 import { restore } from "@/lib/page-actions";
 import {
@@ -340,7 +340,12 @@ function SupportBot({
   const { ai } = useStore();
   const inbox = useInbox();
   const [question, setQuestion] = React.useState("");
-  const [asked, setAsked] = React.useState<{ q: string; reply: BotReply } | null>(() => ({
+  const [asked, setAsked] = React.useState<{
+    q: string;
+    reply: BotReply;
+    /** The inbox item, when no page had an answer. */
+    item?: string;
+  } | null>(() => ({
     // An answer from the start, so the object is never an empty box.
     q: BOT_EXAMPLES[0],
     reply: answerFrom(BOT_EXAMPLES[0], pages),
@@ -352,7 +357,7 @@ function SupportBot({
       ? `${model} on your server`
       : `${model} on your ${PROVIDER_LABEL[ai.provider]} key`;
 
-  const waiting = inbox.find((i) => i.kind === "question" && i.title === asked?.q);
+  const waiting = inbox.find((i) => i.id === asked?.item);
   const source =
     asked?.reply.kind === "answer"
       ? `${project.id}-${asked.reply.page.id}`
@@ -367,7 +372,10 @@ function SupportBot({
     setQuestion("");
     setThinking(true);
     window.setTimeout(() => {
-      setAsked({ q: text, reply: answerFrom(text, pages) });
+      const reply = answerFrom(text, pages);
+      const item =
+        reply.kind === "gap" ? noteUnanswered(project.id, text, reply.nearest?.id) : undefined;
+      setAsked({ q: text, reply, item });
       setThinking(false);
     }, 600);
   };
@@ -399,11 +407,11 @@ function SupportBot({
                     <span className="min-w-0 text-muted-foreground">
                       From{" "}
                       <a
-                        href={`#${project.id}-${asked.reply.page.id}`}
+                        href={`#${project.id}-${asked.reply.page.id}${asked.reply.section ? `--${asked.reply.section.id}` : ""}`}
                         className={cn(linkClass, "font-normal text-foreground")}
                       >
                         {asked.reply.page.title}
-                        {asked.reply.section ? `, ${asked.reply.section}` : ""}
+                        {asked.reply.section ? `, ${asked.reply.section.text}` : ""}
                       </a>
                       <code className="mt-1 block font-mono text-xs">{asked.reply.page.path}</code>
                     </span>
@@ -418,7 +426,7 @@ function SupportBot({
                     <CircleHelpIcon className="mt-0.5 size-4 shrink-0 text-bad" />
                     <span className="min-w-0 text-pretty text-muted-foreground">
                       <span className="text-bad">No page answers this.</span>{" "}
-                      {waiting ? (
+                      {waiting && (
                         <>
                           It’s{" "}
                           <a
@@ -429,8 +437,6 @@ function SupportBot({
                           </a>
                           , so somebody can write it once.
                         </>
-                      ) : (
-                        "It joins the inbox, so somebody can write it once."
                       )}
                     </span>
                   </p>
