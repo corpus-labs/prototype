@@ -4,7 +4,7 @@
  */
 export function glow(
   el: Element,
-  color = "color-mix(in oklch, var(--foreground) 9%, transparent)",
+  color = "var(--glow, color-mix(in oklch, var(--foreground) 9%, transparent))",
 ) {
   const on = { backgroundColor: color, boxShadow: `0 0 0 6px ${color}`, borderRadius: "3px" };
   const off = { ...on, backgroundColor: "transparent", boxShadow: "0 0 0 6px transparent" };

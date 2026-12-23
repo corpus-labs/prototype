@@ -486,10 +486,10 @@ body::before {
   .docs-prose :is(th, td) {
     @apply min-w-26 border-r border-b px-3.5 py-2.5 text-left align-top last:border-r-0;
   }
-  .docs-prose tr:last-child > :is(th, td) {
+  .docs-prose tbody tr:last-child > :is(th, td) {
     @apply border-b-0;
   }
-  .docs-prose tr:first-child > :is(th, td) {
+  .docs-prose th {
     @apply bg-muted/50 font-medium first:rounded-tl-xl last:rounded-tr-xl;
   }
 }

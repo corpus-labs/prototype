@@ -2,6 +2,7 @@ import { AppShell } from "@/components/app-shell";
 import { SectionLanding } from "@/components/page-rail";
 import { useDocsProjects } from "@/lib/pages";
 import { useAddress } from "@/lib/router";
+import { titleOf, useTitle } from "@/lib/title";
 import { ComponentDetail, ComponentsIndex } from "@/pages/components";
 import { GuideReader, GuidelinesIndex } from "@/pages/guidelines";
 import { DocsOverview, DocsPage } from "@/pages/handbook";
@@ -48,6 +49,8 @@ export default function App() {
   const route = pageOf(address.route);
   // The published site is what readers see, so it has none of Corpus's own chrome.
   const site = useSite(route);
+  const projects = useDocsProjects();
+  useTitle(site ? null : `${titleOf(route, projects)}, Corpus`);
   if (site) return <PublishedSite {...site} section={address.section} />;
   // The inbox keeps its list while the item beside it changes; every other screen starts fresh.
   const screen = route.startsWith("inbox") ? "inbox" : route;
