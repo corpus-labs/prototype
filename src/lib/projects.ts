@@ -5,12 +5,12 @@ import {
   docsProjectOf,
   docsProjects,
   guidelineFiles,
-  questions,
   tokens,
   workspace,
   type DocPage,
   type ProjectKind,
 } from "@/data/workspace";
+import { useInbox } from "@/lib/inbox";
 import { useStore } from "@/lib/store";
 
 export type ProjectId = "charged-ui" | "handbook" | "help";
@@ -42,7 +42,11 @@ export const KIND_LABEL: Record<ProjectKind, string> = {
 };
 
 export function useProjects(): ProjectSummary[] {
-  const { resolved, commits } = useStore();
+  const { commits } = useStore();
+  // Questions wait in the inbox, so the counts here fall as they're answered there.
+  const inbox = useInbox();
+  const openIn = (name: string) =>
+    inbox.filter((i) => i.kind === "question" && i.project === name).length;
   return [
     {
       id: "charged-ui",
@@ -54,7 +58,7 @@ export function useProjects(): ProjectSummary[] {
       home: "overview",
       requests: agentStats.week.reduce((a, b) => a + b, 0),
       requestsLabel: "Agent requests",
-      open: questions.filter((q) => q.status === "gap" && !resolved.includes(q.id)).length,
+      open: openIn(workspace.name),
       updated: commits[0].when,
       counts: [
         ["Components", components.length],
@@ -72,7 +76,7 @@ export function useProjects(): ProjectSummary[] {
       home: d.id,
       requests: d.requests,
       requestsLabel: d.kind === "help-center" ? "Questions" : "Agent requests",
-      open: d.questions.filter((q) => q.status === "gap").length,
+      open: openIn(d.name),
       updated: d.updated,
       counts: [
         ["Pages", d.pages.length],

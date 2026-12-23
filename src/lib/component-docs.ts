@@ -88,3 +88,16 @@ export function useComponentDocs(from: "saved" | "files" = "saved"): ComponentDo
   const source = from === "saved" ? saved : { ...saved, ...files };
   return components.map((c) => withWritten(c, source[c.id]));
 }
+
+/** The four parts a component's page should have. Props come from the schema, so they're always there. */
+export const PAGE_PARTS = ["Props", "Rules", "Examples", "Accessibility"] as const;
+
+/** Which of the four parts a component's page has written, in the order of `PAGE_PARTS`. */
+export function partsOf(c: ComponentDoc): boolean[] {
+  return [
+    true,
+    Boolean(c.whenToUse?.length || c.rules?.length),
+    Boolean(c.examples?.length || c.sections?.some((x) => x.markdown.includes("<Do"))),
+    Boolean(c.a11y?.length),
+  ];
+}

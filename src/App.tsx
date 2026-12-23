@@ -49,9 +49,11 @@ export default function App() {
   // The published site is what readers see, so it has none of Corpus's own chrome.
   const site = siteOf(route);
   if (site) return <PublishedSite key={route} project={site.project} pageId={site.pageId} />;
+  // The inbox keeps its list while the item beside it changes; every other screen starts fresh.
+  const screen = route.startsWith("inbox") ? "inbox" : route;
   return (
     <AppShell route={route}>
-      <Page key={route} route={route} />
+      <Page key={screen} route={route} />
     </AppShell>
   );
 }

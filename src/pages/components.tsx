@@ -45,15 +45,18 @@ import {
   SegmentedControl,
   StatusLabel,
   ViewSwitch,
+  headActionsClass,
+  headRowClass,
   linkClass,
   proseClass,
   useEffectiveReader,
   useViewMode,
 } from "@/components/common";
+import { PageRail, RailPart, headingsOf } from "@/components/page-rail";
+import { PageMark, Petal } from "@/components/petals";
 import { components, questions, tokens, type ComponentDoc } from "@/data/workspace";
 import { componentJSON, componentLines, includeSnippet } from "@/lib/agent-format";
-import { useComponentDocs, withWritten } from "@/lib/component-docs";
-import { parseMdx, slug } from "@/lib/mdx-lite";
+import { PAGE_PARTS, partsOf, useComponentDocs, withWritten } from "@/lib/component-docs";
 import { joinFrontmatter, splitFrontmatter } from "@core/markdown/frontmatter";
 import { navigate } from "@/lib/router";
 import { useStore } from "@/lib/store";
@@ -81,18 +84,17 @@ export function ComponentsIndex() {
     else groups.push([c.category, [c]]);
   }
   for (const [, items] of groups) items.sort((x, y) => y.requests - x.requests);
-  const thin = docs.filter(
-    (c) => c.status !== "deprecated" && !c.whenToUse?.length && !c.rules?.length,
-  ).length;
+  const live = docs.filter((c) => c.status !== "deprecated");
+  const whole = live.filter((c) => !partsOf(c).includes(false)).length;
 
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
       <PageHeader
         title="Components"
         description={
-          thin
-            ? `${components.length} components in ${new Set(components.map((c) => c.category)).size} categories. ${thin} have no usage guidance yet.`
-            : `${components.length} components in ${new Set(components.map((c) => c.category)).size} categories, all with usage guidance.`
+          whole < live.length
+            ? `${whole} of ${live.length} pages are whole, with props, rules, examples, and accessibility. Each mark shows what a page still needs.`
+            : `All ${live.length} pages are whole, with props, rules, examples, and accessibility.`
         }
         actions={
           <DropdownMenu>
@@ -127,78 +129,86 @@ export function ComponentsIndex() {
         }
       />
 
-      <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <InputGroup className="sm:max-w-72">
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            placeholder="Filter components"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </InputGroup>
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-          <SegmentedControl
-            value={status}
-            onChange={setStatus}
-            aria-label="Status"
-            options={[
-              { value: "all", label: "All" },
-              { value: "stable", label: "Stable" },
-              { value: "beta", label: "Beta" },
-              { value: "deprecated", label: "Deprecated" },
-            ]}
-          />
-          <ViewSwitch value={view} onChange={setView} />
+      <div className="@container mt-8">
+        <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+          <InputGroup className="@md:max-w-72">
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              placeholder="Filter components"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </InputGroup>
+          <div className="flex flex-wrap items-center gap-2 self-start @2xl:self-auto">
+            <SegmentedControl
+              value={status}
+              onChange={setStatus}
+              aria-label="Status"
+              options={[
+                { value: "all", label: "All" },
+                { value: "stable", label: "Stable" },
+                { value: "beta", label: "Beta" },
+                { value: "deprecated", label: "Deprecated" },
+              ]}
+            />
+            <ViewSwitch value={view} onChange={setView} />
+          </div>
         </div>
       </div>
 
       {view === "grid" ? (
-        <div className="mt-6 grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
-          {list.map((c) => {
-            const noUsage = !c.whenToUse?.length && !c.rules?.length;
-            return (
-              <a
-                key={c.id}
-                href={`#component-${c.id}`}
-                className="group flex flex-col overflow-hidden rounded-xl border transition-colors outline-none hover:border-foreground/25 focus-visible:ring-3 focus-visible:ring-ring/50"
-              >
-                <CuiScope
-                  dark={dark}
-                  className={cn(
-                    "pointer-events-none flex h-40 items-center justify-center bg-(--cui-subtle) p-5",
-                    c.status === "deprecated" && "opacity-50 grayscale",
-                  )}
-                >
-                  <ComponentThumb id={c.id} />
-                </CuiScope>
-                <div className="grid gap-1 border-t px-4 py-3.5">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <p className="truncate text-[15px] font-medium">{c.name}</p>
-                    <StatusLabel
-                      status={c.status}
-                      className="shrink-0 text-sm text-muted-foreground"
-                    />
-                  </div>
-                  <p className="text-sm text-muted-foreground">
-                    {c.status === "deprecated" ? (
-                      <>Replaced by {components.find((x) => x.id === c.replacedBy)?.name}</>
-                    ) : noUsage ? (
-                      <>
-                        <span className="text-warn">No usage guidance</span>,{" "}
-                        <span className="tabular">{c.requests} requests this week</span>
-                      </>
-                    ) : (
-                      <span className="tabular">{c.requests} agent requests this week</span>
-                    )}
-                  </p>
-                </div>
-              </a>
-            );
-          })}
+        // One sheet of specimens in one frame, ruled like a page, not a card for each.
+        <div className="@container mt-6 overflow-hidden rounded-xl border">
+          <ul className="-mr-px -mb-px grid grid-cols-1 @md:grid-cols-2 @4xl:grid-cols-3">
+            {list.map((c) => {
+              const has = partsOf(c);
+              const missing = PAGE_PARTS.filter((_, i) => !has[i]);
+              const retired = c.status === "deprecated";
+              return (
+                <li key={c.id} className="min-w-0 border-r border-b">
+                  <a
+                    href={`#component-${c.id}`}
+                    className="group flex h-full flex-col transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted"
+                  >
+                    <CuiScope
+                      dark={dark}
+                      className={cn(
+                        "pointer-events-none flex h-44 items-center justify-center overflow-hidden bg-(--cui-subtle) p-5",
+                        retired && "opacity-50 grayscale",
+                      )}
+                    >
+                      <ComponentThumb id={c.id} />
+                    </CuiScope>
+                    <span className="flex flex-1 items-start gap-4 px-4 py-3.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-baseline gap-x-3">
+                          <span className="text-[15px] font-medium">{c.name}</span>
+                          {c.status !== "stable" && (
+                            <StatusLabel
+                              status={c.status}
+                              className="text-[13px] text-muted-foreground"
+                            />
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-sm text-muted-foreground tabular">
+                          {retired
+                            ? `Replaced by ${components.find((x) => x.id === c.replacedBy)?.name}`
+                            : missing.length
+                              ? `Needs ${missing.join(", ").toLowerCase()}`
+                              : `${c.requests} agent requests this week`}
+                        </span>
+                      </span>
+                      {!retired && <PageMark has={has} className="mt-0.5 size-6" />}
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
           {list.length === 0 && (
-            <p className="col-span-full py-10 text-center text-sm text-muted-foreground">
+            <p className="px-4 py-10 text-center text-sm text-muted-foreground">
               No components match “{query}”. Clear the filter to see all {components.length}.
             </p>
           )}
@@ -221,7 +231,8 @@ export function ComponentsIndex() {
                 </h2>
                 <ul className="divide-y">
                   {items.map((c) => {
-                    const noUsage = !c.whenToUse?.length && !c.rules?.length;
+                    const has = partsOf(c);
+                    const missing = PAGE_PARTS.filter((_, i) => !has[i]);
                     const retired = c.status === "deprecated";
                     return (
                       <li key={c.id}>
@@ -257,13 +268,12 @@ export function ComponentsIndex() {
                                 Replaced by {components.find((x) => x.id === c.replacedBy)?.name}
                               </p>
                             ) : (
-                              noUsage && (
-                                <p className="mt-2 text-sm">
-                                  <Dot tone="warn" className="text-warn">
-                                    No usage guidance
-                                  </Dot>
-                                </p>
-                              )
+                              <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+                                <PageMark has={has} className="size-[18px] text-foreground" />
+                                {missing.length
+                                  ? `Needs ${missing.join(", ").toLowerCase()}`
+                                  : "All four parts written"}
+                              </p>
                             )}
                           </div>
                           <div className="flex items-baseline gap-x-4 md:block md:self-stretch md:border-l md:pt-1 md:pl-6">
@@ -553,23 +563,13 @@ function StaticPreview({ c }: { c: ComponentDoc }) {
 type PageDoc = ComponentDoc & { writtenBody?: string };
 
 function outline(c: PageDoc): [string, string][] {
-  const written = parseMdx(c.writtenBody ?? "")
-    .filter((b) => b.t === "h2")
-    .map((b) => [slug(b.t === "h2" ? b.text : ""), b.t === "h2" ? b.text : ""] as [string, string]);
-  const toc: [string, string][] = [["preview", "Preview"], ...written, ["props", "Props"]];
+  const toc: [string, string][] = [
+    ["preview", "Preview"],
+    ...headingsOf(c.writtenBody ?? ""),
+    ["props", "Props"],
+  ];
   if (c.tokens?.length) toc.push(["tokens", "Tokens"]);
   return toc;
-}
-
-/** A section's element: one of the page's own, or a heading in the written page by its slug. */
-function sectionEl(id: string): HTMLElement | null {
-  return (
-    document.getElementById(`sec-${id}`) ??
-    [...document.querySelectorAll<HTMLElement>(".docs-prose h2")].find(
-      (h) => slug(h.textContent ?? "") === id,
-    ) ??
-    null
-  );
 }
 
 function MetaRow({ c }: { c: ComponentDoc }) {
@@ -578,6 +578,17 @@ function MetaRow({ c }: { c: ComponentDoc }) {
       items={[
         ["Status", <StatusLabel status={c.status} />],
         ["Category", c.category],
+        ...(c.status === "deprecated"
+          ? []
+          : ([
+              [
+                "Page",
+                <span className="inline-flex items-baseline gap-1.5">
+                  <PageMark has={partsOf(c)} className="size-3.5 self-center" />
+                  {partsOf(c).filter(Boolean).length} of 4 parts
+                </span>,
+              ],
+            ] as [string, React.ReactNode][])),
         ["Machine name", <code className="font-mono text-[13px]">{c.machine}</code>],
         ["Updated", c.updated.toLowerCase()],
       ]}
@@ -752,135 +763,43 @@ function ComponentPeople({ c, written }: { c: ComponentDoc; written: React.React
   );
 }
 
-/** Which section sits under the top bar, for the “On this page” list. */
-function useScrollSpy(ids: string[]) {
-  const [active, setActive] = React.useState(ids[0]);
-  // A clicked section stays selected until the reader scrolls on their own.
-  const pinned = React.useRef<string | null>(null);
-  const key = ids.join(" ");
-
-  React.useEffect(() => {
-    const list = key.split(" ");
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      if (pinned.current) return;
-      let current = list[0];
-      for (const id of list) {
-        const top = sectionEl(id)?.getBoundingClientRect().top;
-        if (top !== undefined && top <= 112) current = id;
-      }
-      // Short sections at the end never reach the top, so the end of the page selects the last one.
-      // On desktop the content panel scrolls; on phones the window does.
-      const panel = document.querySelector<HTMLElement>("[data-scroll-root]");
-      const inPanel = !!panel && panel.scrollHeight > panel.clientHeight;
-      const atEnd = inPanel
-        ? panel.scrollTop > 0 && panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 4
-        : window.scrollY > 0 &&
-          window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-      setActive(atEnd ? list[list.length - 1] : current);
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
-    };
-    const release = () => {
-      pinned.current = null;
-    };
-    measure();
-    const panel = document.querySelector<HTMLElement>("[data-scroll-root]");
-    panel?.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    window.addEventListener("wheel", release, { passive: true });
-    window.addEventListener("touchstart", release, { passive: true });
-    window.addEventListener("keydown", release);
-    return () => {
-      cancelAnimationFrame(frame);
-      panel?.removeEventListener("scroll", schedule);
-      window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("wheel", release);
-      window.removeEventListener("touchstart", release);
-      window.removeEventListener("keydown", release);
-    };
-  }, [key]);
-
-  const jump = React.useCallback((id: string) => {
-    pinned.current = id;
-    setActive(id);
-    sectionEl(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
-
-  return [active, jump] as const;
-}
-
-function Rail({ c }: { c: PageDoc }) {
-  const { resolved, setPendingDraft } = useStore();
+/** What agents asked about this component, and whether its page answers. */
+function Asked({ c }: { c: ComponentDoc }) {
+  const { resolved } = useStore();
   const asked = questions.filter(
     (q) => q.source?.route === `component-${c.id}` || q.fileId === c.id,
   );
-  const sections = outline(c);
-  const [active, jump] = useScrollSpy(sections.map(([k]) => k));
   return (
-    <aside className="sticky top-20 hidden h-fit w-52 shrink-0 xl:block">
-      <p className="text-xs font-medium text-muted-foreground">On this page</p>
-      <ul className="mt-3 grid border-l">
-        {sections.map(([k, label]) => (
-          <li key={k}>
-            <button
-              type="button"
-              aria-current={active === k ? "location" : undefined}
-              className={cn(
-                "-ml-px w-full border-l py-1 pr-2 pl-3 text-left text-sm transition-colors outline-none focus-visible:bg-muted focus-visible:text-foreground",
-                active === k
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-              )}
-              onClick={() => jump(k)}
-            >
-              {label}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-10">
-        <p className="text-xs font-medium text-muted-foreground">Agents</p>
-        <p className="mt-3 text-sm tabular">{c.requests} requests this week</p>
-        {asked.length > 0 && (
-          <ul className="mt-4 grid gap-4">
-            {asked.map((q) => {
-              const open = q.status === "gap" && !resolved.includes(q.id);
-              return (
-                <li key={q.id} className="text-sm leading-snug">
-                  <p>{q.text}</p>
-                  <p className="mt-1 text-xs text-muted-foreground tabular">
-                    {q.count} times
-                    {q.status === "gap" &&
-                      (open ? (
-                        <span className="text-bad">, no answer yet</span>
-                      ) : (
-                        <span className="text-good">, answered now</span>
-                      ))}
-                  </p>
-                  {open && q.fileId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPendingDraft(q.id);
-                        navigate(`edit-${q.fileId}`);
-                      }}
-                      className="mt-1.5 rounded-sm text-xs font-medium underline decoration-border underline-offset-4 transition-colors outline-none hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-                    >
-                      Write the answer
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
-    </aside>
+    <RailPart title="Asked this week" aside={c.requests}>
+      {asked.length > 0 ? (
+        <ul className="grid gap-3.5">
+          {asked.map((q) => {
+            const open = q.status === "gap" && !resolved.includes(q.id);
+            return (
+              <li key={q.id} className="flex gap-2.5 text-sm leading-snug">
+                <Petal state={open ? "none" : "full"} className="mt-0.5 h-[15px]" />
+                <span className="min-w-0">
+                  <span className="block text-pretty">{q.text}</span>
+                  <span className="mt-1 block text-[13px] text-muted-foreground tabular">
+                    {q.count} times{" "}
+                    {open && (
+                      <a
+                        href={`#inbox-${q.id}`}
+                        className={cn(linkClass, "ml-1 font-normal text-foreground")}
+                      >
+                        Answer it
+                      </a>
+                    )}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="text-[13px] leading-5 text-muted-foreground">Every one found an answer.</p>
+      )}
+    </RailPart>
   );
 }
 
@@ -892,7 +811,8 @@ const DocsEditor = React.lazy(() =>
 
 /** The page's opening paragraph is its summary, edited as the description under the title. */
 function splitSummary(body: string) {
-  const m = body.match(/^(?![#<`>|-])(\S[^\n]*(?:\n(?!\n)[^\n]+)*)\n\n/);
+  // A page can be nothing but its summary, so the end of the file ends the paragraph too.
+  const m = body.match(/^(?![#<`>|-])(\S[^\n]*(?:\n(?!\n)[^\n]+)*)(?:\n\n|\s*$)/);
   return m ? { summary: m[1], rest: body.slice(m[0].length) } : { summary: "", rest: body };
 }
 
@@ -993,40 +913,42 @@ export function ComponentDetail({ id }: { id: string }) {
     <div
       className={cn(
         "mx-auto w-full px-4 py-8 md:px-8 md:py-12",
-        mode === "split" ? "max-w-[1480px]" : "max-w-[1180px]",
+        mode === "split" ? "max-w-[1480px]" : "max-w-[1120px]",
       )}
     >
-      <header className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-10">
-        <div className="max-w-[72ch] min-w-0 flex-1">
-          <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.03em] md:text-[32px]">
-            {schema.name}
-          </h1>
-          <textarea
-            value={summary}
-            onChange={(e) => write(e.target.value.replace(/\n+/g, " "), rest)}
-            aria-label="Summary"
-            placeholder="Add a one-line summary"
-            rows={2}
-            className={cn(
-              field,
-              "mt-1 field-sizing-content resize-none py-0.5 text-base leading-relaxed text-foreground/75 placeholder:text-muted-foreground/60 md:text-[17px]",
+      <header className="@container">
+        <div className={headRowClass}>
+          <div className="max-w-[72ch] min-w-0 flex-1">
+            <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.03em] md:text-[32px]">
+              {schema.name}
+            </h1>
+            <textarea
+              value={summary}
+              onChange={(e) => write(e.target.value.replace(/\n+/g, " "), rest)}
+              aria-label="Summary"
+              placeholder="Add a one-line summary"
+              rows={2}
+              className={cn(
+                field,
+                "mt-1 field-sizing-content resize-none py-0.5 text-base leading-relaxed text-foreground/75 placeholder:text-muted-foreground/60 md:text-[17px]",
+              )}
+            />
+          </div>
+          <div className={headActionsClass}>
+            <ReaderSwitch value={reader} onChange={setReader} />
+            {mode !== "agents" && (
+              <Button
+                variant="outline"
+                size="sm"
+                aria-pressed={source}
+                className="aria-pressed:bg-muted"
+                onClick={() => setSource((s) => !s)}
+              >
+                <FileCodeIcon />
+                Markdown
+              </Button>
             )}
-          />
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2 md:pt-1.5">
-          <ReaderSwitch value={reader} onChange={setReader} />
-          {mode !== "agents" && (
-            <Button
-              variant="outline"
-              size="sm"
-              aria-pressed={source}
-              className="aria-pressed:bg-muted"
-              onClick={() => setSource((s) => !s)}
-            >
-              <FileCodeIcon />
-              Markdown
-            </Button>
-          )}
+          </div>
         </div>
       </header>
 
@@ -1063,11 +985,18 @@ export function ComponentDetail({ id }: { id: string }) {
 
       <div className="mt-8">
         {mode === "people" && (
-          <div className="flex gap-14">
+          <div className="flex items-start gap-16">
             <div className="min-w-0 flex-1">
               <ComponentPeople c={c} written={written} />
             </div>
-            <Rail c={c} />
+            <PageRail
+              project="charged-ui"
+              current={`component-${c.id}`}
+              sections={outline(c)}
+              changed={changed}
+            >
+              <Asked c={c} />
+            </PageRail>
           </div>
         )}
         {mode === "agents" && (

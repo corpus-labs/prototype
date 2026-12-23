@@ -154,28 +154,6 @@ export function Editor({ id }: { id: string }) {
     [],
   );
 
-  if (!meta) {
-    return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center text-sm text-muted-foreground">
-        There’s no page called “{id}”.
-      </div>
-    );
-  }
-
-  const insert = (text: string) => {
-    const el = area.current;
-    // Before the first click into the source, the caret sits at 0, above the frontmatter. Append instead.
-    const start = el && placed.current ? el.selectionStart : body.length;
-    const end = el && placed.current ? el.selectionEnd : body.length;
-    const next = body.slice(0, start) + text + body.slice(end);
-    setFile(id, next);
-    requestAnimationFrame(() => {
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(start + text.length, start + text.length);
-    });
-  };
-
   const runDraft = (qid: string) => {
     const d = drafts[qid];
     if (!d || d.fileId !== id || drafting) return;
@@ -203,6 +181,36 @@ export function Editor({ id }: { id: string }) {
         remount();
       }
     }, 28);
+  };
+
+  // Coming from the inbox with a draft picked, it's written in right away, ready to adjust.
+  const pending = open.find((q) => q.id === pendingDraft);
+  const write = React.useEffectEvent((qid: string) => runDraft(qid));
+  const pendingId = pending?.id;
+  React.useEffect(() => {
+    if (pendingId) write(pendingId);
+  }, [pendingId]);
+
+  if (!meta) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16 text-center text-sm text-muted-foreground">
+        There’s no page called “{id}”.
+      </div>
+    );
+  }
+
+  const insert = (text: string) => {
+    const el = area.current;
+    // Before the first click into the source, the caret sits at 0, above the frontmatter. Append instead.
+    const start = el && placed.current ? el.selectionStart : body.length;
+    const end = el && placed.current ? el.selectionEnd : body.length;
+    const next = body.slice(0, start) + text + body.slice(end);
+    setFile(id, next);
+    requestAnimationFrame(() => {
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(start + text.length, start + text.length);
+    });
   };
 
   const submitPrompt = () => {
@@ -245,11 +253,10 @@ export function Editor({ id }: { id: string }) {
 
   const drafted = answersIn(id, body).map((q) => q.id);
   const stats = diffStats(base ?? "", body);
-  const pending = open.find((q) => q.id === pendingDraft);
   const model = modelLabel(ai.provider, ai.model);
 
   return (
-    <div className="mx-auto w-full max-w-[1480px] px-4 py-8 md:px-8 md:py-12">
+    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
       <PageHeader
         title={`Edit ${meta.title}`}
         meta={

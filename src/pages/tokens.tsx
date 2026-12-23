@@ -331,7 +331,7 @@ export function Tokens() {
   return (
     <div
       className={cn(
-        "mx-auto w-full px-4 py-8 md:px-8 md:py-10",
+        "mx-auto w-full px-4 py-8 md:px-8 md:py-12",
         mode === "split" ? "max-w-[1480px]" : "max-w-[1120px]",
       )}
     >

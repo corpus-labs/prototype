@@ -29,6 +29,14 @@ export const linkClass =
 /** Running text: a readable line length at the prose size. */
 export const proseClass = "max-w-[68ch] text-[15px] leading-relaxed";
 
+/**
+ * A page's title beside its buttons, for use inside an @container. It stacks by the room it
+ * has rather than the window's width, because the sidebar takes a third of a tablet.
+ */
+export const headRowClass =
+  "flex flex-col gap-5 @2xl:flex-row @2xl:items-start @2xl:justify-between @2xl:gap-10";
+export const headActionsClass = "flex shrink-0 flex-wrap items-center gap-2 @2xl:pt-1.5";
+
 export function PageHeader({
   title,
   description,
@@ -47,8 +55,8 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <header className={cn("grid gap-6", className)}>
-      <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-10">
+    <header className={cn("@container grid gap-6", className)}>
+      <div className={headRowClass}>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.03em] text-balance md:text-[32px]">
@@ -62,9 +70,7 @@ export function PageHeader({
             </p>
           )}
         </div>
-        {actions && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 md:pt-1.5">{actions}</div>
-        )}
+        {actions && <div className={headActionsClass}>{actions}</div>}
       </div>
       {meta}
     </header>
@@ -470,11 +476,13 @@ export function AgentPane({
       box.scrollTo({ top, behavior: "smooth" });
   }, [hover]);
 
+  // Paper for people, ink for agents, in both themes, so Split shows at a glance which is which.
   return (
     <div
-      className={cn("flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card", className)}
+      data-theme="dark"
+      className={cn("ink flex min-h-0 flex-col overflow-hidden rounded-xl border", className)}
     >
-      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5 pr-1.5 pl-3">
+      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5 pr-1.5 pl-4">
         <div className="min-w-0 flex-1 truncate font-mono text-xs">{request}</div>
         <span className="text-xs text-muted-foreground tabular">
           ≈ {tokens.toLocaleString()} tokens
@@ -514,7 +522,7 @@ export function AgentPane({
               onMouseLeave={onHover ? () => onHover({ key: null, from: null }) : undefined}
               className={cn(
                 "flex pr-4 transition-colors duration-150",
-                active && "bg-foreground/[0.06] shadow-[inset_2px_0_0_var(--color-foreground)]",
+                active && "bg-foreground/10 shadow-[inset_2px_0_0_var(--color-foreground)]",
               )}
             >
               <span className="w-10 shrink-0 pr-3 text-right text-muted-foreground/45 select-none tabular">

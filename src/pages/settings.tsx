@@ -42,6 +42,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { ChoiceTile, CopyButton, PageHeader } from "@/components/common";
+import { SectionList } from "@/components/page-rail";
 import { workspace } from "@/data/workspace";
 import { useStore, type Base, type Provider, type Theme } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -126,7 +127,7 @@ function General() {
         </Field>
         <Hosting />
         <Button
-          className="justify-self-start"
+          className="self-start"
           onClick={() => toast.add({ type: "success", title: "Settings saved" })}
         >
           Save changes
@@ -588,9 +589,9 @@ function Appearance() {
  */
 export function WorkspaceSettings({ focus }: { focus?: string }) {
   const toLicense = () =>
-    document.getElementById("settings-license")?.scrollIntoView({ behavior: "smooth" });
+    document.getElementById("sec-license")?.scrollIntoView({ behavior: "smooth" });
   React.useEffect(() => {
-    if (focus) document.getElementById(`settings-${focus}`)?.scrollIntoView();
+    if (focus) document.getElementById(`sec-${focus}`)?.scrollIntoView();
   }, [focus]);
   const sections = [
     { id: "general", label: "General", narrow: true, content: <General /> },
@@ -613,7 +614,7 @@ export function WorkspaceSettings({ focus }: { focus?: string }) {
     { id: "appearance", label: "Appearance", narrow: false, content: <Appearance /> },
   ];
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
       <PageHeader
         title="Settings"
         description={
@@ -623,24 +624,29 @@ export function WorkspaceSettings({ focus }: { focus?: string }) {
           </>
         }
       />
-      {/* Every setting on one page: the section named on the left, its fields beside it. */}
-      <div className="mt-8 divide-y border-y">
-        {sections.map((sec) => (
-          <section
-            key={sec.id}
-            id={`settings-${sec.id}`}
-            aria-labelledby={`settings-${sec.id}-title`}
-            className="grid scroll-mt-16 gap-x-10 gap-y-5 py-10 lg:grid-cols-[11rem_minmax(0,1fr)]"
-          >
-            <h2
-              id={`settings-${sec.id}-title`}
-              className="text-xl leading-snug font-semibold tracking-[-0.02em] lg:sticky lg:top-20 lg:self-start"
+      {/* Every setting on one page, with the list of sections beside it wherever there's room. */}
+      <div className="mt-10 grid gap-x-14 lg:grid-cols-[11rem_minmax(0,1fr)]">
+        <nav aria-label="Settings" className="hidden lg:sticky lg:top-20 lg:block lg:self-start">
+          <SectionList sections={sections.map((sec) => [sec.id, sec.label])} />
+        </nav>
+        <div className="min-w-0 divide-y max-lg:border-t">
+          {sections.map((sec) => (
+            <section
+              key={sec.id}
+              id={`sec-${sec.id}`}
+              aria-labelledby={`sec-${sec.id}-title`}
+              className="grid scroll-mt-16 gap-y-6 py-12 lg:first:pt-0"
             >
-              {sec.label}
-            </h2>
-            <div className={cn("min-w-0", sec.narrow && "max-w-xl")}>{sec.content}</div>
-          </section>
-        ))}
+              <h2
+                id={`sec-${sec.id}-title`}
+                className="text-xl leading-snug font-semibold tracking-[-0.02em]"
+              >
+                {sec.label}
+              </h2>
+              <div className={cn("min-w-0", sec.narrow && "max-w-xl")}>{sec.content}</div>
+            </section>
+          ))}
+        </div>
       </div>
     </div>
   );

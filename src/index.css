@@ -443,6 +443,53 @@ body::before {
   font-variant-numeric: tabular-nums;
 }
 
+/* Petals (see src/components/petals.tsx). They open on arrival and fill in place. */
+@layer components {
+  .petal-bloom {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: petal-bloom 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .petal-fill {
+    transition: opacity 0.22s ease-out;
+  }
+}
+@keyframes petal-bloom {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+/*
+  The agents' side of a page is ink in both themes: the same words people read on paper,
+  as a tool gets them. It sets the dark tokens for whatever is inside it.
+*/
+@layer components {
+  .ink {
+    color-scheme: dark;
+    --background: var(--base-950);
+    --foreground: var(--base-50);
+    --card: var(--base-950);
+    --card-foreground: var(--base-50);
+    --muted: var(--base-800);
+    --muted-foreground: var(--base-400);
+    --accent: var(--base-800);
+    --accent-foreground: var(--base-50);
+    --primary: var(--base-100);
+    --primary-foreground: var(--base-900);
+    --border: oklch(1 0 0 / 11%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: var(--base-500);
+    --good: var(--color-emerald-400);
+    --bad: var(--color-red-400);
+    --warn: var(--color-amber-400);
+    background: var(--background);
+    color: var(--foreground);
+    border-color: var(--border);
+  }
+}
+
 /* Set for two frames while the theme or palette changes (see withoutTransitions in store.tsx). */
 :root[data-switching-theme] *,
 :root[data-switching-theme] *::before,
@@ -455,8 +502,10 @@ body::before {
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }

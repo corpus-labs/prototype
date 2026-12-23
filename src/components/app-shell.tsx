@@ -57,7 +57,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
-import { Separator } from "@/components/ui/separator";
 import {
   Sidebar,
   SidebarContent,
@@ -78,7 +77,8 @@ import {
 import { toast } from "@/components/ui/toast";
 import { copyText } from "@/components/common";
 import { CorpusMark } from "@/components/corpus-logo";
-import { KIND_ICON, LibraryTree, WorkspaceMenu } from "@/components/library-nav";
+import { LibraryTree, WorkspaceMenu } from "@/components/library-nav";
+import { KindMark } from "@/components/petals";
 import {
   components,
   docsProjectOf,
@@ -93,8 +93,6 @@ import { useInbox } from "@/lib/inbox";
 import { navigate } from "@/lib/router";
 import { useStore, type Base, type Theme } from "@/lib/store";
 import { cn } from "@/lib/utils";
-
-export { KIND_ICON };
 
 type NavKey =
   | "overview"
@@ -377,18 +375,42 @@ function ThemeToggle({ className }: { className?: string }) {
   );
 }
 
+/** True once the content panel has scrolled, which is when the bar over it needs an edge. */
+function useScrolled() {
+  const [scrolled, setScrolled] = React.useState(false);
+  React.useEffect(() => {
+    const panel = document.querySelector<HTMLElement>("[data-scroll-root]");
+    if (!panel) return;
+    const on = () => setScrolled(panel.scrollTop > 4);
+    on();
+    panel.addEventListener("scroll", on, { passive: true });
+    return () => panel.removeEventListener("scroll", on);
+  }, []);
+  return scrolled;
+}
+
+/** Where you are, over the page. It's clear until the page moves under it. */
 function DesktopTopbar({ route }: { route: string }) {
   const { setCommandOpen } = useStore();
   const { state } = useSidebar();
+  const scrolled = useScrolled();
   const project = useCurrentProject(route);
-  const trail = project
-    ? [{ label: project.name, route: project.home }, ...crumbs(route)]
-    : [{ label: wholeInstallTitle(route) }];
+  // A page under a project says where it is. The project's own home, and the screens
+  // that belong to the whole library, already say it in their title.
+  const trail =
+    project && route !== project.home
+      ? [{ label: project.name, route: project.home }, ...crumbs(route)]
+      : scrolled
+        ? [{ label: project ? project.name : wholeInstallTitle(route) }]
+        : [];
   return (
-    <header className="sticky top-0 z-20 hidden h-12 shrink-0 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur-md md:flex">
+    <header
+      className={cn(
+        "sticky top-0 z-20 hidden h-12 shrink-0 items-center gap-2 border-b px-3 transition-colors duration-200 md:flex",
+        scrolled ? "bg-background/85 backdrop-blur-md" : "border-transparent",
+      )}
+    >
       <SidebarTrigger className="text-muted-foreground" />
-      {/* Full height, with equal space on both sides of the sidebar toggle. */}
-      <Separator orientation="vertical" className="mx-1" />
       {/* One line at any width: long crumbs truncate instead of wrapping out of the bar. */}
       <Breadcrumb className="min-w-0">
         <BreadcrumbList className="flex-nowrap gap-2">
@@ -586,7 +608,7 @@ function CommandMenu() {
                 >
                   <PenLineIcon />
                   {q.text}
-                  <CommandShortcut>{q.count}×</CommandShortcut>
+                  <CommandShortcut className="tracking-normal">{q.count}×</CommandShortcut>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -594,9 +616,9 @@ function CommandMenu() {
           <CommandGroup heading="Projects">
             {projects.map((p) => (
               <CommandItem key={p.id} value={`project ${p.name}`} onSelect={() => go(p.home)}>
-                {React.createElement(KIND_ICON[p.kind])}
+                <KindMark kind={p.kind} />
                 {p.name}
-                <CommandShortcut>{KIND_LABEL[p.kind]}</CommandShortcut>
+                <CommandShortcut className="tracking-normal">{KIND_LABEL[p.kind]}</CommandShortcut>
               </CommandItem>
             ))}
             <CommandItem value="all projects dashboard" onSelect={() => go("projects")}>
@@ -620,7 +642,7 @@ function CommandMenu() {
               >
                 <ComponentIcon />
                 {c.name}
-                <CommandShortcut className="font-mono">{c.machine}</CommandShortcut>
+                <CommandShortcut className="tracking-normal font-mono">{c.machine}</CommandShortcut>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -646,7 +668,7 @@ function CommandMenu() {
                 >
                   <FileTextIcon />
                   {p.title}
-                  <CommandShortcut>{p.folder}</CommandShortcut>
+                  <CommandShortcut className="tracking-normal">{p.folder}</CommandShortcut>
                 </CommandItem>
               ))}
             </CommandGroup>
@@ -662,7 +684,7 @@ function CommandMenu() {
                 >
                   <span className="size-3.5 rounded-[4px] border" style={{ background: t.value }} />
                   <span className="font-mono text-[13px]">{t.id}</span>
-                  <CommandShortcut className="font-mono">{t.value}</CommandShortcut>
+                  <CommandShortcut className="tracking-normal font-mono">{t.value}</CommandShortcut>
                 </CommandItem>
               ))}
           </CommandGroup>

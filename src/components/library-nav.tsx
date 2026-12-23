@@ -4,18 +4,12 @@
 import * as React from "react";
 import {
   BlocksIcon,
-  BookOpenIcon,
   BotIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
-  ComponentIcon,
-  FileTextIcon,
-  FolderIcon,
   LayoutGridIcon,
-  LifeBuoyIcon,
   PlugIcon,
   Settings2Icon,
-  SwatchBookIcon,
 } from "lucide-react";
 
 import {
@@ -34,6 +28,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { CorpusMark } from "@/components/corpus-logo";
+import { KindMark, Petal } from "@/components/petals";
 import {
   components,
   docsProjects,
@@ -47,21 +42,13 @@ import { foldersOf } from "@/lib/projects";
 import { navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
-type Icon = React.ComponentType<{ className?: string }>;
-
-/** Each kind of project gets one icon, wherever projects are listed. */
-export const KIND_ICON: Record<ProjectKind, Icon> = {
-  "design-system": ComponentIcon,
-  docs: BookOpenIcon,
-  "help-center": LifeBuoyIcon,
-};
-
 type TreeNode = {
   key: string;
   label: string;
   /** Rows without a route are folders: clicking them opens or closes them. */
   route?: string;
-  icon: Icon;
+  /** Projects only. Their sign is the mark with one petal lit; pages and folders have none. */
+  kind?: ProjectKind;
   children?: TreeNode[];
   /** Open inbox items in this project. */
   open?: number;
@@ -76,52 +63,46 @@ function useLibrary(): TreeNode[] {
       key: "charged-ui",
       label: workspace.name,
       route: "overview",
-      icon: KIND_ICON["design-system"],
+      kind: "design-system",
       open: openIn(workspace.name),
       children: [
         {
           key: "components",
           label: "Components",
           route: "components",
-          icon: FolderIcon,
           children: components.map((c) => ({
             key: `component-${c.id}`,
             label: c.name,
             route: `component-${c.id}`,
-            icon: FileTextIcon,
           })),
         },
         {
           key: "guidelines",
           label: "Guidelines",
           route: "guidelines",
-          icon: FolderIcon,
           children: guidelineFiles.map((g) => ({
             key: `guide-${g.id}`,
             label: g.title,
             route: `guide-${g.id}`,
-            icon: FileTextIcon,
           })),
         },
-        { key: "tokens", label: "Tokens", route: "tokens", icon: SwatchBookIcon },
+        { key: "tokens", label: "Tokens", route: "tokens" },
       ],
     },
     ...docsProjects.map((d): TreeNode => ({
       key: d.id,
       label: d.name,
       route: d.id,
-      icon: KIND_ICON[d.kind],
+      kind: d.kind,
       open: openIn(d.name),
       // Titles come from this tab's drafts while a page is being edited.
       children: foldersOf(d.pages.map((p) => withDraft(p, drafts))).map(([folder, pages]) => ({
         key: `${d.id}/${folder}`,
         label: folder,
-        icon: FolderIcon,
         children: pages.map((p) => ({
           key: `${d.id}-${p.id}`,
           label: p.title,
           route: `${d.id}-${p.id}`,
-          icon: FileTextIcon,
         })),
       })),
     })),
@@ -144,6 +125,10 @@ function pathTo(nodes: TreeNode[], key: string): string[] | null {
   return null;
 }
 
+/**
+ * One row. Projects carry their mark, and everything inside one hangs off a single rule
+ * under it. The page you're on is the petal on that rule.
+ */
 function TreeRow({
   node,
   depth,
@@ -162,37 +147,36 @@ function TreeRow({
   const kids = node.children ?? [];
   const open = expanded.has(node.key);
   const active = node.key === activeKey || node.route === activeKey;
+  const project = !!node.kind;
   const label = (
     <>
-      <node.icon className="size-4 shrink-0 text-muted-foreground" />
+      {node.kind && <KindMark kind={node.kind} className="size-4" />}
       <span className="truncate">{node.label}</span>
     </>
   );
-  const target =
-    "flex h-full min-w-0 flex-1 items-center gap-2 rounded-md pr-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring";
+  const target = cn(
+    "flex h-full min-w-0 flex-1 items-center gap-2.5 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+    project ? "pl-2" : "pl-2.5",
+  );
   return (
-    <li>
+    <li className={cn(project && "not-first:mt-1.5")}>
       <div
         className={cn(
-          "flex h-7 items-center rounded-md text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent",
-          active && "bg-sidebar-accent font-medium text-sidebar-accent-foreground",
+          "relative flex h-7 items-center rounded-md text-sm transition-colors hover:bg-sidebar-accent/70",
+          project
+            ? "h-8 font-medium text-sidebar-foreground"
+            : "text-sidebar-foreground/75 hover:text-sidebar-foreground",
+          active && "bg-sidebar-accent font-medium text-sidebar-foreground hover:bg-sidebar-accent",
         )}
-        style={{ paddingLeft: depth * 12 }}
       >
-        {kids.length ? (
-          <button
-            type="button"
-            onClick={() => onToggle(node.key)}
-            aria-label={`${open ? "Collapse" : "Expand"} ${node.label}`}
-            aria-expanded={open}
-            className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+        {active && !project && (
+          <span
+            aria-hidden
+            className="absolute top-1/2 grid -translate-x-1/2 -translate-y-1/2 place-items-center bg-sidebar py-0.5"
+            style={{ left: -8.5 - (depth - 1) * 12 }}
           >
-            <ChevronRightIcon
-              className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")}
-            />
-          </button>
-        ) : (
-          <span className="w-6 shrink-0" />
+            <Petal state="full" className="h-4" />
+          </span>
         )}
         {node.route ? (
           <a
@@ -209,14 +193,34 @@ function TreeRow({
           </button>
         )}
         {!!node.open && (
-          <span className="mr-2 flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular">
-            <span className="size-1.5 rounded-full bg-bad" />
+          <span
+            className="shrink-0 pl-2 text-xs font-normal text-muted-foreground tabular"
+            title={`${node.open} waiting in the inbox`}
+          >
             {node.open}
           </span>
         )}
+        {kids.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => onToggle(node.key)}
+            aria-label={`${open ? "Collapse" : "Expand"} ${node.label}`}
+            aria-expanded={open}
+            className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground/60 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+          >
+            <ChevronRightIcon
+              className={cn("size-3.5 transition-transform duration-150", open && "rotate-90")}
+            />
+          </button>
+        ) : (
+          <span className="w-2 shrink-0" />
+        )}
       </div>
       {kids.length > 0 && open && (
-        <ul role="group">
+        <ul
+          role="group"
+          className={cn(project ? "mt-0.5 ml-[15.5px] border-l border-foreground/12 pl-2" : "pl-3")}
+        >
           {kids.map((k) => (
             <TreeRow
               key={k.key}
@@ -288,7 +292,7 @@ export function LibraryTree({ route }: { route: string }) {
               tooltip={n.label}
               render={<a href={`#${n.route}`} />}
             >
-              <n.icon />
+              <KindMark kind={n.kind!} />
               <span>{n.label}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>

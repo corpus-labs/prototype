@@ -14,11 +14,14 @@ import {
   Facts,
   PageHeader,
   ReaderSwitch,
+  headActionsClass,
+  headRowClass,
   linkClass,
   proseClass,
   useEffectiveReader,
   type Hover,
 } from "@/components/common";
+import { PageRail, headingsOf } from "@/components/page-rail";
 import { guidelineFiles, questions, workspace } from "@/data/workspace";
 import { guideLines } from "@/lib/agent-format";
 import {
@@ -220,7 +223,7 @@ export function GuidelinesIndex() {
   const asks = used.reduce((n, r) => n + r.asks, 0);
   const cols = "md:grid-cols-[minmax(0,1fr)_8rem_7rem]";
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-10">
+    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
       <PageHeader
         title="Guidelines"
         description={
@@ -377,8 +380,8 @@ export function GuideReader({ id }: { id: string }) {
         mode === "split" ? "max-w-[1480px]" : "max-w-[1120px]",
       )}
     >
-      <header className="grid gap-6">
-        <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-10">
+      <header className="@container grid gap-6">
+        <div className={headRowClass}>
           <div className="max-w-[72ch] min-w-0 flex-1">
             <input
               value={title}
@@ -401,7 +404,7 @@ export function GuideReader({ id }: { id: string }) {
               )}
             />
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 md:pt-1.5">
+          <div className={headActionsClass}>
             <ReaderSwitch value={reader} onChange={setReader} />
             {mode !== "agents" && (
               <Button
@@ -443,13 +446,23 @@ export function GuideReader({ id }: { id: string }) {
                     </button>
                   </span>,
                 ]
-              : ["Updated", g.updated],
+              : ["Updated", original === g.body ? g.updated.toLowerCase() : "just now"],
           ]}
         />
       </header>
 
       <div className="mt-10">
-        {mode === "people" && editor}
+        {mode === "people" && (
+          <div className="flex items-start justify-between gap-16">
+            <div className="min-w-0 max-w-[72ch] flex-1">{editor}</div>
+            <PageRail
+              project="charged-ui"
+              current={`guide-${g.id}`}
+              sections={headingsOf(body)}
+              changed={changed}
+            />
+          </div>
+        )}
         {mode === "agents" && (
           <div className="grid gap-3">
             <p className="max-w-[68ch] text-sm text-muted-foreground">

@@ -367,7 +367,7 @@ export function CPagination({ all, short }: { all?: boolean; short?: boolean }) 
 
 export function CPager() {
   return (
-    <nav className="flex w-full max-w-64 items-center justify-between text-sm font-medium text-(--cui-charge)">
+    <nav className="flex w-full max-w-64 items-center justify-between gap-8 text-sm font-medium text-(--cui-charge)">
       <span className="flex items-center gap-1">
         <ChevronLeftIcon className="size-4" aria-hidden /> Previous
       </span>

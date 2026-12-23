@@ -13,12 +13,16 @@ import {
   AgentPane,
   Dot,
   Facts,
-  PageHeader,
   ReaderSwitch,
   Section,
+  headActionsClass,
+  headRowClass,
   linkClass,
   useEffectiveReader,
 } from "@/components/common";
+import { PageRail, RailPart, headingsOf } from "@/components/page-rail";
+import { Petal, useLit } from "@/components/petals";
+import { HomeHeader, useProjectMap } from "@/components/project-home";
 import type { DocPage, DocsProject } from "@/data/workspace";
 import { guideLines, type Line } from "@/lib/agent-format";
 import { pageMetaSchema } from "@core/markdown/frontmatter";
@@ -32,6 +36,7 @@ import {
   withDraft,
   type DocDraft,
 } from "@/lib/docs-drafts";
+import { useInbox } from "@/lib/inbox";
 import { LinkResolver } from "@/lib/mdx-lite";
 import { foldersOf } from "@/lib/projects";
 import { navigate } from "@/lib/router";
@@ -61,21 +66,36 @@ function pageLines(page: DocPage): Line[] {
 }
 
 /**
- * A docs project's home is a page: what it is, what's waiting in the inbox, the support bot
- * for a help center, and the index of its pages. The weekly numbers live in Settings and the
- * questions in the inbox. See docs/decisions/proposed-library-and-inbox.md.
+ * A docs project's home is a page: what it is, what's waiting in the inbox, and the index
+ * of its pages. A help center has its support bot beside them, and an answer picks out the
+ * page it came from. The weekly numbers live in Settings and the questions in the inbox.
+ * See docs/decisions/proposed-library-and-inbox.md.
  */
 export function DocsOverview({ project }: { project: DocsProject }) {
   const { drafts, pages } = usePages(project);
   const help = project.kind === "help-center";
+  const items = useProjectMap(project.id);
+  const { lit, setLit, props: point } = useLit();
+  // What the support bot's answer on screen came from, or the question it couldn't answer.
+  const [source, setSource] = React.useState<string | null>(null);
+  const picked = lit ?? source;
+
   return (
     <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
-      <PageHeader
+      <HomeHeader
         title={project.name}
         description={project.description}
+        items={items}
+        lit={picked}
+        onLit={setLit}
+        facts={[
+          ["Repository", <code className="font-mono text-[13px]">{project.repo}</code>],
+          ["Site", project.site],
+          ["Updated", project.updated.toLowerCase()],
+        ]}
         actions={
           <>
-            <Button variant="outline" onClick={() => navigate(`site-${project.id}`)}>
+            <Button onClick={() => navigate(`site-${project.id}`)}>
               <GlobeIcon />
               View site
             </Button>
@@ -94,21 +114,17 @@ export function DocsOverview({ project }: { project: DocsProject }) {
             </Button>
           </>
         }
-        meta={
-          <Facts
-            items={[
-              ["Repository", <code className="font-mono text-[13px]">{project.repo}</code>],
-              ["Site", project.site],
-              ["Updated", project.updated.toLowerCase()],
-            ]}
-          />
-        }
       />
 
-      <InboxNotice project={project.name} className="mt-8" />
+      <InboxNotice project={project.name} className="mt-10" />
 
-      <div className="mt-12 grid gap-14">
-        {/* An index: each folder named once on the left, its pages beside it. */}
+      <div
+        className={cn(
+          "mt-14 grid grid-cols-[minmax(0,1fr)] items-start gap-x-16 gap-y-16",
+          help && "xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]",
+        )}
+      >
+        {/* An index: each folder named once, its pages under it, or beside it where there's room. */}
         <Section
           title="Pages"
           aside={
@@ -119,36 +135,59 @@ export function DocsOverview({ project }: { project: DocsProject }) {
         >
           <div className="divide-y border-y">
             {foldersOf(pages).map(([folder, list]) => (
-              <div key={folder} className="grid gap-x-6 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
-                <h3 className="pt-3 text-sm font-medium sm:pt-[0.9rem]">{folder}</h3>
+              <div
+                key={folder}
+                className={cn("grid gap-x-6 py-2", !help && "sm:grid-cols-[12rem_minmax(0,1fr)]")}
+              >
+                <h3 className={cn("pt-3 text-sm font-medium", !help && "sm:pt-[0.9rem]")}>
+                  {folder}
+                </h3>
                 <ul className="divide-y">
-                  {list.map((p) => (
-                    <li key={p.id}>
-                      <a
-                        href={`#${project.id}-${p.id}`}
-                        className="group -mx-1 flex items-baseline justify-between gap-4 rounded-md px-1 py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                      >
-                        <span className="min-w-0">
-                          <span className="block text-[15px] font-medium underline-offset-4 group-hover:underline">
-                            {p.title}
+                  {list.map((p) => {
+                    const id = `${project.id}-${p.id}`;
+                    return (
+                      <li key={p.id}>
+                        <a
+                          href={`#${id}`}
+                          className="group -mx-1 flex items-baseline justify-between gap-4 rounded-md px-1 py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                          {...point(id)}
+                        >
+                          <span className="min-w-0">
+                            <span
+                              className={cn(
+                                "block text-[15px] font-medium underline-offset-4 group-hover:underline",
+                                lit === id && "underline",
+                              )}
+                            >
+                              {p.title}
+                            </span>
+                            <span className="mt-0.5 block text-sm text-pretty text-muted-foreground">
+                              {p.description}
+                            </span>
                           </span>
-                          <span className="mt-0.5 block text-sm text-pretty text-muted-foreground">
-                            {p.description}
+                          <span className="shrink-0 text-sm text-muted-foreground">
+                            {source === id ? (
+                              <span className="flex items-center gap-1.5 text-foreground">
+                                <Petal state="full" className="h-3.5" />
+                                Answered from here
+                              </span>
+                            ) : drafts[p.id] ? (
+                              <Dot tone="warn">Edited</Dot>
+                            ) : (
+                              p.updated
+                            )}
                           </span>
-                        </span>
-                        <span className="shrink-0 text-sm text-muted-foreground">
-                          {drafts[p.id] ? <Dot tone="warn">Edited</Dot> : p.updated}
-                        </span>
-                      </a>
-                    </li>
-                  ))}
+                        </a>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             ))}
           </div>
         </Section>
 
-        {help && <SupportBot project={project} pages={pages} />}
+        {help && <SupportBot project={project} pages={pages} onSource={setSource} />}
       </div>
     </div>
   );
@@ -254,8 +293,8 @@ export function DocsPage({ project, id }: { project: DocsProject; id: string }) 
         mode === "split" ? "max-w-[1480px]" : "max-w-[1120px]",
       )}
     >
-      <header className="grid gap-6">
-        <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-10">
+      <header className="@container grid gap-6">
+        <div className={headRowClass}>
           <div className="min-w-0 max-w-[72ch] flex-1">
             <input
               value={page.title}
@@ -280,7 +319,7 @@ export function DocsPage({ project, id }: { project: DocsProject; id: string }) 
             />
             {problem && <p className="mt-2 text-sm text-bad">{problem}</p>}
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2 md:pt-1.5">
+          <div className={headActionsClass}>
             <ReaderSwitch value={reader} onChange={setReader} />
             {mode !== "agents" && (
               <Button
@@ -325,7 +364,35 @@ export function DocsPage({ project, id }: { project: DocsProject; id: string }) 
 
       <div className="mt-10">
         <LinkResolver.Provider value={resolve}>
-          {mode === "people" && text}
+          {mode === "people" && (
+            <div className="flex items-start justify-between gap-16">
+              <div className="min-w-0 max-w-[72ch] flex-1">{text}</div>
+              <PageRail
+                project={project.id}
+                current={`${project.id}-${file.id}`}
+                sections={headingsOf(page.body)}
+                changed={changed}
+                pending="Your edits are only in this tab, so they still have the last version."
+              >
+                {linkedFrom.length > 0 && (
+                  <RailPart title="Linked from">
+                    <ul className="grid gap-1.5 text-sm">
+                      {linkedFrom.map((p) => (
+                        <li key={p.id}>
+                          <a
+                            href={`#${project.id}-${p.id}`}
+                            className={cn(linkClass, "font-normal")}
+                          >
+                            {p.title}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  </RailPart>
+                )}
+              </PageRail>
+            </div>
+          )}
           {mode === "agents" && (
             <div className="grid gap-3">
               <p className="max-w-[68ch] text-sm text-muted-foreground">
@@ -353,7 +420,8 @@ export function DocsPage({ project, id }: { project: DocsProject; id: string }) 
 
       {(linkedFrom.length > 0 || nearby.length > 0) && (
         // Below the rule is about the page, not part of it, so none of it is editable.
-        <div className="mt-6 grid gap-12 border-t pt-10">
+        // Where there's room for the rail, the rail says this instead.
+        <div className={cn("mt-6 grid gap-12 border-t pt-10", mode === "people" && "xl:hidden")}>
           {linkedFrom.length > 0 && (
             <Section title="Linked from">
               <ul className="grid gap-2">
@@ -398,10 +466,24 @@ const BOT_EXAMPLES = [
  * The support bot, as a customer meets it on the help site. It answers only from
  * these pages, links the page it used, and says so when no page covers the question.
  */
-function SupportBot({ project, pages }: { project: DocsProject; pages: DocPage[] }) {
+function SupportBot({
+  project,
+  pages,
+  onSource,
+}: {
+  project: DocsProject;
+  pages: DocPage[];
+  /** The page an answer came from, or the inbox item for a question with no answer. */
+  onSource: (id: string | null) => void;
+}) {
   const { ai } = useStore();
+  const inbox = useInbox();
   const [question, setQuestion] = React.useState("");
-  const [asked, setAsked] = React.useState<{ q: string; reply: BotReply } | null>(null);
+  const [asked, setAsked] = React.useState<{ q: string; reply: BotReply } | null>(() => ({
+    // An answer from the start, so the object is never an empty box.
+    q: BOT_EXAMPLES[0],
+    reply: answerFrom(BOT_EXAMPLES[0], pages),
+  }));
   const [thinking, setThinking] = React.useState(false);
   const model = modelLabel(ai.provider, ai.model);
   const via =
@@ -409,10 +491,19 @@ function SupportBot({ project, pages }: { project: DocsProject; pages: DocPage[]
       ? `${model} on your server`
       : `${model} on your ${PROVIDER_LABEL[ai.provider]} key`;
 
+  const waiting = inbox.find((i) => i.kind === "question" && i.title === asked?.q);
+  const source =
+    asked?.reply.kind === "answer"
+      ? `${project.id}-${asked.reply.page.id}`
+      : waiting
+        ? `inbox-${waiting.id}`
+        : null;
+  React.useEffect(() => onSource(thinking ? null : source), [source, thinking, onSource]);
+
   const ask = (q: string) => {
     const text = q.trim();
     if (!text) return;
-    setQuestion(text);
+    setQuestion("");
     setThinking(true);
     window.setTimeout(() => {
       setAsked({ q: text, reply: answerFrom(text, pages) });
@@ -420,20 +511,89 @@ function SupportBot({ project, pages }: { project: DocsProject; pages: DocPage[]
     }, 600);
   };
 
-  // Show an answer as soon as the page opens, so the object is never an empty box.
-  const started = React.useRef(false);
-  React.useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    ask(BOT_EXAMPLES[0]);
-  });
-
   return (
-    <Section title="Ask the support bot" aside={<span>Answers only from these pages</span>}>
+    <Section
+      title="Support bot"
+      aside={<span>Answers only from these pages</span>}
+      className="xl:sticky xl:top-20"
+    >
       <div className="overflow-hidden rounded-xl border">
-        <div className="grid gap-3 border-b bg-muted/30 p-3 sm:p-4">
+        <div
+          className={cn(
+            "min-h-60 px-5 py-6 transition-opacity duration-200 md:px-7 md:py-7",
+            thinking && "opacity-40",
+          )}
+          aria-live="polite"
+        >
+          {asked && (
+            <>
+              <p className="text-xl leading-snug font-semibold tracking-[-0.02em] text-balance">
+                {asked.q}
+              </p>
+              {asked.reply.kind === "answer" ? (
+                <>
+                  <p className="mt-3 text-[15px] leading-relaxed text-pretty">{asked.reply.text}</p>
+                  <p className="mt-5 flex items-start gap-2.5 text-sm">
+                    <Petal state="full" className="mt-0.5 h-4" />
+                    <span className="min-w-0 text-muted-foreground">
+                      From{" "}
+                      <a
+                        href={`#${project.id}-${asked.reply.page.id}`}
+                        className={cn(linkClass, "font-normal text-foreground")}
+                      >
+                        {asked.reply.page.title}
+                        {asked.reply.section ? `, ${asked.reply.section}` : ""}
+                      </a>
+                      <code className="mt-1 block font-mono text-xs">{asked.reply.page.path}</code>
+                    </span>
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="mt-3 text-[15px] leading-relaxed text-pretty">
+                    I don’t know. I’ve passed your question to a person, who will write back.
+                  </p>
+                  <p className="mt-5 flex items-start gap-2.5 text-sm">
+                    <Petal state="none" className="mt-0.5 h-4 text-bad" />
+                    <span className="min-w-0 text-pretty text-muted-foreground">
+                      <span className="text-bad">No page answers this.</span>{" "}
+                      {waiting ? (
+                        <>
+                          It’s{" "}
+                          <a
+                            href={`#inbox-${waiting.id}`}
+                            className={cn(linkClass, "font-normal text-foreground")}
+                          >
+                            in the inbox
+                          </a>
+                          , so somebody can write it once.
+                        </>
+                      ) : (
+                        "It joins the inbox, so somebody can write it once."
+                      )}
+                    </span>
+                  </p>
+                </>
+              )}
+            </>
+          )}
+        </div>
+        <div className="border-t bg-muted/35 px-5 py-4 md:px-7">
+          <ul className="grid justify-items-start gap-1.5 text-sm">
+            {BOT_EXAMPLES.filter((q) => q !== asked?.q).map((q) => (
+              <li key={q}>
+                <button
+                  type="button"
+                  className={cn(linkClass, "text-left font-normal text-muted-foreground")}
+                  onClick={() => ask(q)}
+                >
+                  {q}
+                </button>
+              </li>
+            ))}
+          </ul>
           <form
-            className="flex gap-2"
+            className="mt-4 flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               ask(question);
@@ -451,61 +611,9 @@ function SupportBot({ project, pages }: { project: DocsProject; pages: DocPage[]
               Ask
             </Button>
           </form>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            {BOT_EXAMPLES.map((q) => (
-              <button
-                key={q}
-                type="button"
-                className={cn(linkClass, "font-normal text-muted-foreground")}
-                onClick={() => ask(q)}
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="min-h-36" aria-live="polite">
-          {!asked ? (
-            <div className="grid h-36 place-items-center text-sm text-muted-foreground">
-              {thinking ? <Spinner /> : "Ask a question to see what a customer gets."}
-            </div>
-          ) : (
-            <>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pt-4">
-                <p className="text-[15px] font-medium">“{asked.q}”</p>
-                <p className="text-sm text-muted-foreground">{via}</p>
-              </div>
-              {asked.reply.kind === "answer" ? (
-                <div className="px-4 pt-2 pb-4">
-                  <p className="text-[15px] leading-relaxed text-pretty">{asked.reply.text}</p>
-                  <p className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
-                    <Dot tone="good">From</Dot>
-                    <a
-                      href={`#${project.id}-${asked.reply.page.id}`}
-                      className={cn(linkClass, "font-normal text-foreground")}
-                    >
-                      {asked.reply.page.title}
-                      {asked.reply.section ? `, ${asked.reply.section}` : ""}
-                    </a>
-                    <code className="font-mono text-xs">{asked.reply.page.path}</code>
-                  </p>
-                </div>
-              ) : (
-                <div className="px-4 pt-2 pb-4">
-                  <Dot tone="bad" className="text-[15px] text-bad">
-                    No page answers this yet
-                  </Dot>
-                  <p className="mt-2 text-sm leading-relaxed text-pretty text-muted-foreground">
-                    The bot tells the customer it doesn’t know and hands them to a person, instead
-                    of guessing. The question joins the list below, so someone can write the page
-                    once and every reader gets it.
-                  </p>
-                </div>
-              )}
-            </>
-          )}
         </div>
       </div>
+      <p className="mt-3 text-[13px] text-muted-foreground">Answers with {via}.</p>
     </Section>
   );
 }

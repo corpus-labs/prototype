@@ -5,35 +5,20 @@ import { CopyIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import {
-  Dot,
-  Facts,
-  PageHeader,
-  Section,
-  StatusLabel,
-  copyText,
-  linkClass,
-} from "@/components/common";
+import { ComponentThumb, CuiScope } from "@/components/charged-ui";
+import { Dot, Section, StatusLabel, copyText, linkClass } from "@/components/common";
+import { Petal, useLit } from "@/components/petals";
+import { HomeHeader, useProjectMap } from "@/components/project-home";
 import { components, guidelineFiles, tokens, workspace } from "@/data/workspace";
 import { navigate } from "@/lib/router";
-import { useComponentDocs } from "@/lib/component-docs";
+import { PAGE_PARTS, partsOf, useComponentDocs } from "@/lib/component-docs";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { InboxNotice } from "@/pages/inbox";
 
-const PARTS = ["Props", "Rules", "Examples", "Accessibility"] as const;
-
 /** Each component's committed page against the four parts it should have. */
 function useCoverage() {
-  return useComponentDocs().map((c) => ({
-    c,
-    has: [
-      true,
-      Boolean(c.whenToUse?.length || c.rules?.length),
-      Boolean(c.examples?.length || c.sections?.some((x) => x.markdown.includes("<Do"))),
-      Boolean(c.a11y?.length),
-    ],
-  }));
+  return useComponentDocs().map((c) => ({ c, has: partsOf(c) }));
 }
 
 /**
@@ -48,7 +33,7 @@ function Coverage({ rows }: { rows: ReturnType<typeof useCoverage> }) {
         <thead>
           <tr className="border-b text-left text-[13px] text-muted-foreground">
             <th className="py-2 pr-4 font-normal">Component</th>
-            {PARTS.map((p) => (
+            {PAGE_PARTS.map((p) => (
               <th key={p} className="w-28 py-2 font-normal">
                 {p}
               </th>
@@ -72,19 +57,23 @@ function Coverage({ rows }: { rows: ReturnType<typeof useCoverage> }) {
                   )}
                 </th>
                 {has.map((ok, i) => (
-                  <td key={PARTS[i]} className="py-2.5">
-                    {ok ? (
-                      <span className="flex items-center gap-2 text-muted-foreground">
-                        <span className="size-2 rounded-full bg-foreground/60" />
-                        <span className="sr-only">Written</span>
+                  <td key={PAGE_PARTS[i]} className="py-2.5">
+                    {/* The same signs as everywhere else: filled is there, an outline isn't yet. */}
+                    <span
+                      className={cn(
+                        "flex items-center gap-2.5",
+                        ok
+                          ? "text-foreground/80"
+                          : retired
+                            ? "text-muted-foreground/60"
+                            : "text-warn",
+                      )}
+                    >
+                      <Petal state={ok ? "full" : "none"} className="h-[15px]" />
+                      <span className={cn(ok && "sr-only")}>
+                        {ok ? "Written" : retired ? "None" : "Missing"}
                       </span>
-                    ) : retired ? (
-                      <span className="text-muted-foreground/60">None</span>
-                    ) : (
-                      <Dot tone="warn" className="text-warn">
-                        Missing
-                      </Dot>
-                    )}
+                    </span>
                   </td>
                 ))}
               </tr>
@@ -102,7 +91,7 @@ function Coverage({ rows }: { rows: ReturnType<typeof useCoverage> }) {
             </a>
             <span className="text-right text-warn">
               Missing{" "}
-              {PARTS.filter((_, i) => !has[i])
+              {PAGE_PARTS.filter((_, i) => !has[i])
                 .join(", ")
                 .toLowerCase()}
             </span>
@@ -115,21 +104,40 @@ function Coverage({ rows }: { rows: ReturnType<typeof useCoverage> }) {
 
 /** Charged UI's home: what it is, what's waiting, then its components, guidelines, and tokens. */
 export function Overview() {
-  const { commits } = useStore();
+  const { commits, dark } = useStore();
   const rows = useCoverage();
   const live = rows.filter((r) => r.c.status !== "deprecated");
   const complete = live.filter((r) => !r.has.includes(false)).length;
-  const groups = ["color", "type", "space", "radius"].map(
+  const groups = ["type", "space", "radius"].map(
     (g) => [g, tokens.filter((t) => t.group === g).length] as const,
   );
+  const colors = tokens.filter((t) => t.group === "color");
+  const items = useProjectMap("charged-ui");
+  const { lit, setLit, props: point } = useLit();
 
   return (
     <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
-      <PageHeader
+      <HomeHeader
         title={workspace.name}
         description={workspace.description}
+        items={items}
+        lit={lit}
+        onLit={setLit}
+        facts={[
+          ["Site", workspace.site],
+          [
+            "Branch",
+            <Dot tone="good">
+              <span>
+                <code className="font-mono text-[13px]">{workspace.branch}</code>, in sync
+              </span>
+            </Dot>,
+          ],
+          ["Built", commits[0].when.toLowerCase()],
+        ]}
         actions={
           <>
+            <Button onClick={() => navigate("agents")}>Connect an AI tool</Button>
             <Button
               variant="outline"
               onClick={async () => {
@@ -140,32 +148,13 @@ export function Overview() {
               <CopyIcon />
               Copy MCP endpoint
             </Button>
-            <Button variant="outline" onClick={() => navigate("agents")}>
-              Connect an agent
-            </Button>
           </>
-        }
-        meta={
-          <Facts
-            items={[
-              ["Site", workspace.site],
-              [
-                "Branch",
-                <Dot tone="good">
-                  <span>
-                    <code className="font-mono text-[13px]">{workspace.branch}</code>, in sync
-                  </span>
-                </Dot>,
-              ],
-              ["Built", commits[0].when.toLowerCase()],
-            ]}
-          />
         }
       />
 
-      <InboxNotice project={workspace.name} className="mt-8" />
+      <InboxNotice project={workspace.name} className="mt-10" />
 
-      <div className="mt-12 grid gap-14">
+      <div className="mt-14 grid gap-16">
         <Section
           title="Components"
           aside={
@@ -174,32 +163,47 @@ export function Overview() {
             </a>
           }
         >
-          <ul className="grid grid-cols-[minmax(0,1fr)] gap-x-10 border-t sm:grid-cols-[repeat(2,minmax(0,1fr))]">
-            {components.map((c) => (
-              <li key={c.id} className="border-b">
-                <a
-                  href={`#component-${c.id}`}
-                  className="group flex items-baseline justify-between gap-4 py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-                >
-                  <span className="min-w-0">
-                    <span className="block text-[15px] font-medium underline-offset-4 group-hover:underline">
-                      {c.name}
+          {/* One sheet of specimens: every component drawn live, on its own system's surface. */}
+          <div className="@container overflow-hidden rounded-xl border">
+            <ul className="-mr-px -mb-px grid grid-cols-2 @xl:grid-cols-3 @4xl:grid-cols-4">
+              {components.map((c) => (
+                <li key={c.id} className="min-w-0 border-r border-b">
+                  <a
+                    href={`#component-${c.id}`}
+                    className={cn(
+                      "group flex h-full flex-col transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted",
+                      lit === `component-${c.id}` && "bg-muted/60",
+                    )}
+                    {...point(`component-${c.id}`)}
+                  >
+                    <CuiScope
+                      dark={dark}
+                      className={cn(
+                        "pointer-events-none flex h-36 items-center justify-center overflow-hidden bg-(--cui-subtle)",
+                        c.status === "deprecated" && "opacity-50 grayscale",
+                      )}
+                    >
+                      <div className="scale-[0.8]">
+                        <ComponentThumb id={c.id} />
+                      </div>
+                    </CuiScope>
+                    <span className="flex flex-1 flex-wrap items-baseline justify-between gap-x-3 px-4 py-3">
+                      <span className="text-[15px] font-medium">{c.name}</span>
+                      {c.status !== "stable" && (
+                        <StatusLabel
+                          status={c.status}
+                          className="text-[13px] text-muted-foreground"
+                        />
+                      )}
                     </span>
-                    <span className="mt-0.5 block truncate text-sm text-muted-foreground">
-                      {c.summary}
-                    </span>
-                  </span>
-                  <StatusLabel
-                    status={c.status}
-                    className="shrink-0 text-[13px] text-muted-foreground"
-                  />
-                </a>
-              </li>
-            ))}
-          </ul>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
         </Section>
 
-        <div className="grid gap-14 lg:grid-cols-2 lg:gap-12">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-16 lg:grid-cols-2 lg:gap-14">
           <Section title="Guidelines">
             <ul className="divide-y border-y">
               {guidelineFiles.map((g) => (
@@ -207,8 +211,14 @@ export function Overview() {
                   <a
                     href={`#guide-${g.id}`}
                     className="group block py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                    {...point(`guide-${g.id}`)}
                   >
-                    <span className="block text-[15px] font-medium underline-offset-4 group-hover:underline">
+                    <span
+                      className={cn(
+                        "block text-[15px] font-medium underline-offset-4 group-hover:underline",
+                        lit === `guide-${g.id}` && "underline",
+                      )}
+                    >
                       {g.title}
                     </span>
                     <span className="mt-0.5 block text-sm text-pretty text-muted-foreground">
@@ -220,17 +230,31 @@ export function Overview() {
             </ul>
           </Section>
 
-          <div className="grid content-start gap-14">
+          <div className="grid content-start gap-16">
             <Section title="Tokens">
               <a
                 href="#tokens"
-                className="group block border-y py-3 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                className="group block outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                {...point("tokens")}
               >
-                <span className="block text-[15px] font-medium underline-offset-4 group-hover:underline">
+                <span
+                  className="flex h-16 overflow-hidden rounded-lg ring-1 ring-foreground/10"
+                  aria-hidden
+                >
+                  {colors.map((t) => (
+                    <span key={t.id} className="flex-1" style={{ background: t.value }} />
+                  ))}
+                </span>
+                <span
+                  className={cn(
+                    "mt-4 block text-[15px] font-medium underline-offset-4 group-hover:underline",
+                    lit === "tokens" && "underline",
+                  )}
+                >
                   {tokens.length} tokens, synced from Figma
                 </span>
                 <span className="mt-0.5 block text-sm text-muted-foreground">
-                  {groups.map(([g, n]) => `${n} ${g}`).join(", ")}
+                  {colors.length} colors, {groups.map(([g, n]) => `${n} ${g}`).join(", ")}
                 </span>
               </a>
             </Section>

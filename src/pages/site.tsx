@@ -2,20 +2,7 @@
 // Rendered without Corpus's own chrome, in the documented company's tokens (--cui-*).
 // See docs/decisions/0001-knowledge-notebook.md.
 import * as React from "react";
-import {
-  BookOpenIcon,
-  CheckIcon,
-  CopyIcon,
-  CreditCardIcon,
-  FileTextIcon,
-  MoonIcon,
-  PlusIcon,
-  RocketIcon,
-  SearchIcon,
-  SunIcon,
-  ThumbsDownIcon,
-  ThumbsUpIcon,
-} from "lucide-react";
+import { CheckIcon, CopyIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react";
 
 import { toast } from "@/components/ui/toast";
 import { CorpusMark } from "@/components/corpus-logo";
@@ -29,11 +16,6 @@ import { useStore } from "@/lib/store";
 import { answerFrom, type BotReply } from "@/lib/support";
 import { cn } from "@/lib/utils";
 import { MdxPeople } from "@/pages/guidelines";
-
-const FOLDER_ICON: Record<string, React.ComponentType<{ className?: string }>> = {
-  "Getting started": RocketIcon,
-  Billing: CreditCardIcon,
-};
 
 /** Getting started first, the way readers expect a help center to open. */
 function topics(pages: DocPage[]) {
@@ -67,41 +49,60 @@ function searchPages(pages: DocPage[], query: string) {
 
 /* Header and footer ------------------------------------------------------- */
 
-function Brand({ project }: { project: DocsProject }) {
-  return (
-    <a href={href(project)} className="flex items-center gap-2.5 rounded-md outline-none">
-      <span className="grid size-7 place-items-center rounded-lg bg-(--cui-charge) text-white">
-        <span className="text-[14px] font-bold">A</span>
-      </span>
-      <span className="text-[15px] font-semibold tracking-[-0.01em]">Acme, Inc</span>
-      <span className="text-[15px] text-(--cui-muted)">Help</span>
-    </a>
-  );
-}
+/** The company's own color, one step deeper in the dark so white text on it stays readable. */
+const BRAND = "bg-(--cui-charge) text-white dark:bg-(--cui-charge-deep)";
 
-function SiteHeader({ project, onSearch }: { project: DocsProject; onSearch: () => void }) {
+/** Focus on the brand color: a white ring, since the usual blue one would vanish. */
+const FOCUS = "outline-none focus-visible:ring-3 focus-visible:ring-white/60";
+
+/**
+ * The company's name, set as its logo. The site takes the company's look, not Corpus's:
+ * its color runs across the top of every page.
+ */
+function SiteHeader({
+  project,
+  onSearch,
+}: {
+  project: DocsProject;
+  /** Opens the field on the home page. The home page itself doesn't need the button. */
+  onSearch?: () => void;
+}) {
   const { dark, setTheme } = useStore();
   return (
-    <header className="sticky top-0 z-30 border-b border-(--cui-line) bg-(--cui-surface)/90 backdrop-blur-md">
-      <div className="mx-auto flex h-15 max-w-[1280px] items-center gap-4 px-5 md:px-8">
-        <Brand project={project} />
-        <button
-          type="button"
-          onClick={onSearch}
-          className="ml-auto flex h-9 w-9 items-center gap-2 rounded-lg border border-(--cui-line) px-2.5 text-sm text-(--cui-muted) transition-colors hover:bg-(--cui-subtle) sm:w-60"
-        >
-          <SearchIcon className="size-4 shrink-0" />
-          <span className="hidden sm:inline">Search or ask</span>
-          <kbd className="ml-auto hidden font-sans text-xs sm:inline">⌘K</kbd>
-        </button>
-        <button
-          type="button"
-          aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-          onClick={() => setTheme(dark ? "light" : "dark")}
-          className="grid size-9 place-items-center rounded-lg text-(--cui-muted) transition-colors hover:bg-(--cui-subtle) hover:text-(--cui-ink)"
-        >
-          {dark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
-        </button>
+    <header className={cn("sticky top-0 z-30", BRAND)}>
+      <div className="mx-auto flex h-16 max-w-[1280px] items-center gap-4 px-5 md:px-8">
+        <a href={href(project)} className={cn("flex items-baseline gap-2.5 rounded-sm", FOCUS)}>
+          <span className="text-[22px] leading-none font-bold tracking-[-0.06em]">Acme</span>
+          <span className="text-[17px] leading-none tracking-[-0.02em]">
+            {project.kind === "help-center" ? "Help" : "Handbook"}
+          </span>
+        </a>
+        <div className="ml-auto flex items-center gap-1">
+          {onSearch && (
+            <button
+              type="button"
+              onClick={onSearch}
+              className={cn(
+                "flex h-10 items-center gap-2 rounded-lg px-3 text-[15px] transition-colors hover:bg-white/15",
+                FOCUS,
+              )}
+            >
+              <SearchIcon className="size-4 shrink-0" />
+              Ask or search
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
+            onClick={() => setTheme(dark ? "light" : "dark")}
+            className={cn(
+              "-mr-3 grid size-10 place-items-center rounded-lg transition-colors hover:bg-white/15",
+              FOCUS,
+            )}
+          >
+            {dark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
+          </button>
+        </div>
       </div>
     </header>
   );
@@ -145,40 +146,46 @@ function BackToCorpus({ project }: { project: DocsProject }) {
 
 /* Ask or search ------------------------------------------------------------ */
 
+const FIELD = "site-ask";
+
+/** Open the home page's field from anywhere. Each page is its own screen, so it's found by id. */
+function openField(project: DocsProject, onHome: boolean) {
+  if (!onHome) navigate(`site-${project.id}`);
+  window.setTimeout(() => document.getElementById(FIELD)?.focus(), onHome ? 0 : 80);
+}
+
 /** Where an answer came from: the page, and the section when there is one. */
 function Source({
   project,
   page,
   section,
+  className,
 }: {
   project: DocsProject;
   page: DocPage;
   section?: string | null;
+  className?: string;
 }) {
   return (
     <a
       href={href(project, page)}
-      className="inline-flex items-center gap-2 text-sm font-medium text-(--cui-charge) hover:underline"
+      className={cn(
+        "rounded-sm underline decoration-current/35 underline-offset-4 transition-colors outline-none hover:decoration-current focus-visible:ring-3 focus-visible:ring-current/40",
+        className,
+      )}
     >
-      <FileTextIcon className="size-4" />
-      From {page.title}
+      {page.title}
       {section ? `, ${section}` : ""}
     </a>
   );
 }
 
 /**
- * One field for both. Typing lists the articles that match. Asking gets an answer written
- * from those same pages, with a link to the one it used; when no page covers the question,
- * it says so and passes it to a person instead of guessing.
+ * One line to type on, as big as the title. Typing lists the articles that match. Asking gets
+ * an answer in the same size, written from those pages and naming the one it used; when no
+ * page covers the question, it says so and passes it to a person instead of guessing.
  */
-function AskOrSearch({
-  project,
-  inputRef,
-}: {
-  project: DocsProject;
-  inputRef: React.RefObject<HTMLInputElement | null>;
-}) {
+function AskOrSearch({ project }: { project: DocsProject }) {
   const [query, setQuery] = React.useState("");
   const [asked, setAsked] = React.useState<{ q: string; reply: BotReply } | null>(null);
   const q = query.trim();
@@ -191,21 +198,31 @@ function AskOrSearch({
           e.preventDefault();
           if (q) setAsked({ q, reply: answerFrom(q, project.pages) });
         }}
-        className="flex h-14 items-center gap-3 rounded-xl border border-(--cui-line) bg-(--cui-surface) pr-2 pl-4 shadow-xs transition focus-within:border-(--cui-charge) focus-within:ring-4 focus-within:ring-(--cui-charge-soft)"
+        className="flex items-end gap-4 border-b-2 border-white/45 transition-colors focus-within:border-white hover:border-white/80"
       >
-        <SearchIcon className="size-5 shrink-0 text-(--cui-muted)" />
-        <input
-          ref={inputRef}
+        {/* Grows with the question, so a long one can still be read whole on a phone. */}
+        <textarea
+          id={FIELD}
+          rows={1}
+          enterKeyHint="send"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Ask a question or search the articles"
-          aria-label="Ask a question or search help"
-          className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-(--cui-ink) outline-none placeholder:text-(--cui-muted)"
+          onChange={(e) => setQuery(e.target.value.replace(/\n/g, " "))}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }}
+          placeholder="Ask a question"
+          aria-label="Ask a question or search the articles"
+          className="field-sizing-content min-w-0 flex-1 resize-none bg-transparent py-[17px] text-[24px] leading-[1.25] tracking-[-0.025em] caret-white outline-none placeholder:text-white/75 md:py-[19px] md:text-[34px]"
         />
         <button
           type="submit"
           disabled={!q}
-          className="h-10 shrink-0 rounded-lg bg-(--cui-charge) px-4 text-sm font-medium text-white transition-colors hover:bg-(--cui-charge-deep) disabled:opacity-50"
+          className={cn(
+            "mb-3 h-11 shrink-0 rounded-lg bg-white px-5 text-[16px] font-medium text-(--cui-charge-deep) transition-opacity disabled:opacity-0 md:mb-4.5",
+            FOCUS,
+          )}
         >
           Ask
         </button>
@@ -213,43 +230,40 @@ function AskOrSearch({
       <div aria-live="polite">
         {answer &&
           (answer.kind === "answer" ? (
-            <div className="mt-3 rounded-xl border border-(--cui-line) bg-(--cui-surface) p-5">
-              <p className="text-[16px] leading-relaxed text-pretty">{answer.text}</p>
-              <p className="mt-3">
-                <Source project={project} page={answer.page} section={answer.section} />
+            <div className="mt-7 max-w-[46ch] animate-in duration-300 fade-in slide-in-from-bottom-2">
+              <p className="text-[21px] leading-snug tracking-[-0.015em] text-pretty md:text-[26px]">
+                {answer.text}
+              </p>
+              <p className="mt-4 text-[16px]">
+                From <Source project={project} page={answer.page} section={answer.section} />
               </p>
             </div>
           ) : (
-            <div className="mt-3 rounded-xl border border-(--cui-line) bg-(--cui-surface) p-5">
-              <p className="text-[16px] font-medium">No article answers that yet.</p>
-              <p className="mt-1 text-[15px] text-pretty text-(--cui-muted)">
-                We’ve passed it to the team, and a person will reply by email.
+            <div className="mt-7 max-w-[46ch] animate-in duration-300 fade-in slide-in-from-bottom-2">
+              <p className="text-[21px] leading-snug tracking-[-0.015em] text-pretty md:text-[26px]">
+                No article answers that yet.
+              </p>
+              <p className="mt-4 text-[16px]">
+                It’s on the list of pages to write now.
+                {project.id === "help" &&
+                  " If it can’t wait, reply to your receipt email and a person will help."}
               </p>
             </div>
           ))}
         {q.length > 1 && !answer && (
-          <div className="mt-3 overflow-hidden rounded-xl border border-(--cui-line) bg-(--cui-surface)">
+          <div className="mt-6">
             {matches.length ? (
-              <ul className="divide-y divide-(--cui-line)">
+              <ul className="grid gap-3">
                 {matches.map((p) => (
-                  <li key={p.id}>
-                    <a
-                      href={href(project, p)}
-                      className="group block px-4 py-3 transition-colors hover:bg-(--cui-subtle)"
-                    >
-                      <span className="block text-[15px] font-medium group-hover:text-(--cui-charge)">
-                        {p.title}
-                      </span>
-                      <span className="block truncate text-sm text-(--cui-muted)">
-                        {p.folder}, {p.description}
-                      </span>
-                    </a>
+                  <li key={p.id} className="text-[18px]">
+                    <Source project={project} page={p} className="font-medium" />
+                    <span className="ml-3 text-[16px] max-sm:hidden">{p.description}</span>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="px-4 py-3 text-sm text-(--cui-muted)">
-                No article title matches. Press Ask to get an answer from the help pages.
+              <p className="text-[16px]">
+                No article title matches. Press Ask to get an answer from the pages.
               </p>
             )}
           </div>
@@ -262,139 +276,115 @@ function AskOrSearch({
 /* Home --------------------------------------------------------------------- */
 
 /**
- * What customers ask most, each answered the way the support bot would: from the pages,
- * with the page it used. Questions no page covers stay off this list.
+ * What people ask most, already answered: each reply is what the support bot would say, with
+ * the page it used. Questions no page covers stay off this list.
  */
-function CommonQuestions({ project }: { project: DocsProject }) {
+function AskedMost({ project }: { project: DocsProject }) {
   const list = project.questions
     .filter((q) => q.status === "answered")
-    .sort((a, b) => b.count - a.count);
+    .sort((a, b) => b.count - a.count)
+    .flatMap((q) => {
+      const reply = answerFrom(q.text, project.pages);
+      return reply.kind === "answer" ? [{ q, reply }] : [];
+    });
   if (!list.length) return null;
   return (
-    <section>
-      <h2 className="text-xl font-semibold tracking-[-0.02em]">Common questions</h2>
-      <p className="mt-1 text-[15px] text-(--cui-muted)">
-        Answered from these pages, with a link to the one used.
-      </p>
-      <div className="mt-4 divide-y divide-(--cui-line) border-y border-(--cui-line)">
-        {list.map((q) => {
-          const reply = answerFrom(q.text, project.pages);
-          const fallback = project.pages.find((p) => `${project.id}-${p.id}` === q.source?.route);
-          return (
-            <details key={q.id} className="group">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-6 py-4 text-[16px] font-medium outline-none focus-visible:text-(--cui-charge) [&::-webkit-details-marker]:hidden">
-                {q.text}
-                <PlusIcon className="size-4 shrink-0 text-(--cui-muted) transition-transform group-open:rotate-45" />
-              </summary>
-              <div className="max-w-[68ch] pb-5">
-                {reply.kind === "answer" ? (
-                  <>
-                    <p className="text-[15px] leading-relaxed text-pretty">{reply.text}</p>
-                    <p className="mt-2.5">
-                      <Source project={project} page={reply.page} section={reply.section} />
-                    </p>
-                  </>
-                ) : (
-                  fallback && <Source project={project} page={fallback} />
-                )}
-              </div>
-            </details>
-          );
-        })}
-      </div>
+    <section aria-labelledby="asked-most">
+      <h2 id="asked-most" className="sr-only">
+        Asked most
+      </h2>
+      <ul className="grid gap-x-14 gap-y-12 md:grid-cols-2">
+        {list.map(({ q, reply }) => (
+          <li key={q.id}>
+            <h3 className="text-[22px] leading-snug font-semibold tracking-[-0.025em] text-balance">
+              {q.text}
+            </h3>
+            <p className="mt-2.5 max-w-[54ch] text-[16px] leading-relaxed text-pretty">
+              {reply.text}
+            </p>
+            <p className="mt-3 text-[15px] text-(--cui-muted)">
+              From{" "}
+              <Source
+                project={project}
+                page={reply.page}
+                section={reply.section}
+                className="text-(--cui-charge)"
+              />
+            </p>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
 
-function SiteHome({
-  project,
-  searchRef,
-}: {
-  project: DocsProject;
-  searchRef: React.RefObject<HTMLInputElement | null>;
-}) {
-  const popular = project.questions.filter((q) => q.status === "answered");
+/** Every article, set like the contents page of a manual. */
+function Contents({ project }: { project: DocsProject }) {
+  return (
+    <section aria-label="All articles" className="border-t border-(--cui-line)">
+      {topics(project.pages).map(([folder, pages]) => (
+        <div
+          key={folder}
+          className="grid gap-x-14 border-b border-(--cui-line) py-3 md:grid-cols-[minmax(0,1fr)_minmax(0,3fr)]"
+        >
+          <h2 className="pt-4 text-[22px] leading-snug font-semibold tracking-[-0.025em]">
+            {folder}
+          </h2>
+          <ul className="divide-y divide-(--cui-line)">
+            {pages.map((p) => (
+              <li key={p.id}>
+                <a
+                  href={href(project, p)}
+                  className="group grid gap-x-14 gap-y-1 rounded-sm py-4 outline-none focus-visible:ring-3 focus-visible:ring-(--cui-focus) sm:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] sm:items-baseline"
+                >
+                  <span className="text-[17px] font-medium tracking-[-0.01em] transition-colors group-hover:text-(--cui-charge)">
+                    {p.title}
+                  </span>
+                  <span className="text-[15px] leading-relaxed text-pretty text-(--cui-muted)">
+                    {p.description}
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function SiteHome({ project }: { project: DocsProject }) {
   return (
     <main>
-      <section className="border-b border-(--cui-line) bg-(--cui-subtle)">
-        <div className="mx-auto max-w-[1280px] px-5 py-14 md:px-8 md:py-20">
-          <div className="max-w-[640px]">
-            <h1 className="text-[36px] leading-tight font-semibold tracking-[-0.035em] md:text-[44px]">
-              How can we help?
-            </h1>
-            <p className="mt-3 text-[17px] text-(--cui-muted)">
-              {/* A help center speaks to customers. A handbook's own description says what it covers. */}
-              {project.kind === "help-center"
-                ? "Installing, updating, and paying for themes from Acme, Inc."
-                : project.description}
-            </p>
-            <div className="mt-7">
-              <AskOrSearch project={project} inputRef={searchRef} />
-            </div>
-            <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm text-(--cui-muted)">
-              <span>Popular:</span>
-              {popular.slice(0, 3).map((q) => (
-                <a
-                  key={q.id}
-                  href={q.source ? `#site-${q.source.route}` : undefined}
-                  className="text-(--cui-ink) underline decoration-(--cui-line) underline-offset-4 hover:decoration-(--cui-charge)"
-                >
-                  {q.source?.label}
-                </a>
-              ))}
-            </p>
+      <section className={BRAND}>
+        <div className="mx-auto max-w-[1280px] px-5 pt-12 pb-16 md:px-8 md:pt-20 md:pb-24">
+          {/* Pulled left by its own side bearing, so the title and the line under it share an edge. */}
+          <h1 className="-ml-[0.055em] text-[clamp(44px,8vw,104px)] leading-[0.95] font-semibold tracking-[-0.055em] text-balance">
+            {/* A help center speaks to customers. A handbook says whose it is. */}
+            {project.kind === "help-center" ? "How can we help?" : project.name}
+          </h1>
+          <div className="mt-8 md:mt-12">
+            <AskOrSearch project={project} />
           </div>
         </div>
       </section>
-
-      <div className="mx-auto grid max-w-[1280px] gap-14 px-5 py-14 md:px-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-16">
-        <section>
-          <h2 className="text-xl font-semibold tracking-[-0.02em]">Browse by topic</h2>
-          <div className="mt-5 grid gap-5 sm:grid-cols-2">
-            {topics(project.pages).map(([folder, pages]) => {
-              const Icon = FOLDER_ICON[folder] ?? BookOpenIcon;
-              return (
-                <div
-                  key={folder}
-                  className="rounded-2xl border border-(--cui-line) bg-(--cui-surface) p-5"
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="grid size-9 place-items-center rounded-lg bg-(--cui-charge-soft) text-(--cui-charge)">
-                      <Icon className="size-[18px]" />
-                    </span>
-                    <span>
-                      <span className="block text-[16px] font-semibold">{folder}</span>
-                      <span className="block text-[13px] text-(--cui-muted)">
-                        {pages.length} {pages.length === 1 ? "article" : "articles"}
-                      </span>
-                    </span>
-                  </div>
-                  <ul className="mt-4 divide-y divide-(--cui-line) border-t border-(--cui-line)">
-                    {pages.map((p) => (
-                      <li key={p.id}>
-                        <a href={href(project, p)} className="group block py-3">
-                          <span className="block text-[15px] font-medium group-hover:text-(--cui-charge)">
-                            {p.title}
-                          </span>
-                          <span className="mt-0.5 block text-sm text-pretty text-(--cui-muted)">
-                            {p.description}
-                          </span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-        <CommonQuestions project={project} />
+      <div className="mx-auto grid max-w-[1280px] gap-16 px-5 py-14 md:gap-24 md:px-8 md:py-20">
+        <AskedMost project={project} />
+        <Contents project={project} />
       </div>
     </main>
   );
 }
 
 /* A page ------------------------------------------------------------------- */
+
+/** Scroll to one of the article's headings, clear of the header. */
+function jumpTo(heading: string) {
+  const el = [...document.querySelectorAll<HTMLElement>("article h2, article h3")].find(
+    (h) => h.textContent?.trim() === heading,
+  );
+  if (el) window.scrollTo({ top: el.offsetTop - 96, behavior: "smooth" });
+}
 
 function SitePage({ project, page }: { project: DocsProject; page: DocPage }) {
   const [helpful, setHelpful] = React.useState<"yes" | "no" | null>(null);
@@ -414,7 +404,7 @@ function SitePage({ project, page }: { project: DocsProject; page: DocPage }) {
   return (
     <main className="mx-auto grid max-w-[1280px] gap-10 px-5 py-10 md:grid-cols-[220px_minmax(0,1fr)] md:px-8 xl:grid-cols-[220px_minmax(0,1fr)_200px]">
       <nav aria-label="Articles" className="hidden md:block">
-        <div className="sticky top-24 grid gap-6 text-sm">
+        <div className="sticky top-26 -ml-2.5 grid gap-6 text-sm">
           {topics(project.pages).map(([folder, pages]) => (
             <div key={folder}>
               <p className="mb-1.5 px-2.5 text-[13px] font-medium text-(--cui-muted)">{folder}</p>
@@ -427,7 +417,7 @@ function SitePage({ project, page }: { project: DocsProject; page: DocPage }) {
                       className={cn(
                         "block rounded-md px-2.5 py-1.5 transition-colors hover:bg-(--cui-subtle)",
                         p.id === page.id &&
-                          "bg-(--cui-charge-soft) font-medium text-(--cui-charge)",
+                          "bg-(--cui-charge-soft) font-medium text-(--cui-charge-deep) dark:text-(--cui-charge)",
                       )}
                     >
                       {p.title}
@@ -443,17 +433,17 @@ function SitePage({ project, page }: { project: DocsProject; page: DocPage }) {
       <article className="min-w-0">
         <p className="text-sm text-(--cui-muted)">
           <a href={href(project)} className="hover:text-(--cui-ink)">
-            Help
+            {project.kind === "help-center" ? "Help" : "Handbook"}
           </a>
           <span className="mx-2">/</span>
           {page.folder}
         </p>
         <div className="mt-3 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <h1 className="text-[32px] leading-tight font-semibold tracking-[-0.03em]">
+            <h1 className="text-[36px] leading-[1.05] font-semibold tracking-[-0.04em] text-balance md:text-[48px]">
               {page.title}
             </h1>
-            <p className="mt-2 text-[17px] text-(--cui-muted)">{page.description}</p>
+            <p className="mt-3 text-[18px] text-(--cui-muted)">{page.description}</p>
           </div>
           <button
             type="button"
@@ -489,17 +479,16 @@ function SitePage({ project, page }: { project: DocsProject; page: DocPage }) {
               <span className="text-(--cui-muted)">Was this page helpful?</span>
               {(
                 [
-                  ["yes", "Yes", ThumbsUpIcon],
-                  ["no", "No", ThumbsDownIcon],
+                  ["yes", "Yes"],
+                  ["no", "No"],
                 ] as const
-              ).map(([v, label, Icon]) => (
+              ).map(([v, label]) => (
                 <button
                   key={v}
                   type="button"
                   onClick={() => setHelpful(v)}
-                  className="flex items-center gap-1.5 rounded-lg border border-(--cui-line) px-3 py-1.5 transition-colors hover:bg-(--cui-subtle)"
+                  className="rounded-lg border border-(--cui-line) px-3.5 py-1.5 transition-colors outline-none hover:bg-(--cui-subtle) focus-visible:ring-3 focus-visible:ring-(--cui-focus)"
                 >
-                  <Icon className="size-3.5" />
                   {label}
                 </button>
               ))}
@@ -507,41 +496,51 @@ function SitePage({ project, page }: { project: DocsProject; page: DocPage }) {
           )}
         </div>
 
-        <div className="mt-8 grid gap-3 sm:grid-cols-2">
-          {prev ? (
-            <a
-              href={href(project, prev)}
-              className="rounded-xl border border-(--cui-line) p-4 transition-colors hover:border-(--cui-charge)"
-            >
-              <span className="block text-[13px] text-(--cui-muted)">Previous</span>
-              <span className="mt-0.5 block font-medium">{prev.title}</span>
-            </a>
-          ) : (
-            <span />
+        <nav
+          aria-label="Next articles"
+          className="mt-8 grid grid-cols-2 border-t border-(--cui-line)"
+        >
+          {(
+            [
+              ["Previous", prev],
+              ["Next", next],
+            ] as const
+          ).map(([label, to]) =>
+            to ? (
+              <a
+                key={label}
+                href={href(project, to)}
+                className={cn(
+                  "group rounded-sm py-5 outline-none focus-visible:ring-3 focus-visible:ring-(--cui-focus)",
+                  label === "Next" && "text-right",
+                )}
+              >
+                <span className="block text-sm text-(--cui-muted)">{label}</span>
+                <span className="mt-0.5 block text-[17px] font-medium transition-colors group-hover:text-(--cui-charge)">
+                  {to.title}
+                </span>
+              </a>
+            ) : (
+              <span key={label} />
+            ),
           )}
-          {next && (
-            <a
-              href={href(project, next)}
-              className="rounded-xl border border-(--cui-line) p-4 text-right transition-colors hover:border-(--cui-charge)"
-            >
-              <span className="block text-[13px] text-(--cui-muted)">Next</span>
-              <span className="mt-0.5 block font-medium">{next.title}</span>
-            </a>
-          )}
-        </div>
+        </nav>
       </article>
 
       {headings.length > 0 && (
         <aside className="hidden xl:block">
-          <div className="sticky top-24 text-sm">
+          <div className="sticky top-26 text-sm">
             <p className="mb-2 text-[13px] font-medium">On this page</p>
             <ul className="grid gap-1.5 border-l border-(--cui-line)">
               {headings.map((h) => (
-                <li
-                  key={h}
-                  className="-ml-px border-l border-transparent pl-3 text-(--cui-muted) hover:border-(--cui-ink) hover:text-(--cui-ink)"
-                >
-                  {h}
+                <li key={h}>
+                  <button
+                    type="button"
+                    onClick={() => jumpTo(h)}
+                    className="-ml-px border-l border-transparent pl-3 text-left text-(--cui-muted) transition-colors outline-none hover:border-(--cui-ink) hover:text-(--cui-ink) focus-visible:border-(--cui-charge) focus-visible:text-(--cui-ink)"
+                  >
+                    {h}
+                  </button>
                 </li>
               ))}
             </ul>
@@ -563,35 +562,26 @@ export function PublishedSite({
   pageId: string | null;
 }) {
   const { dark } = useStore();
-  const searchRef = React.useRef<HTMLInputElement>(null);
   const page = pageId ? project.pages.find((p) => p.id === pageId) : undefined;
 
   React.useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        if (pageId) navigate(`site-${project.id}`);
-        window.setTimeout(() => searchRef.current?.focus(), 50);
+        openField(project, !pageId);
       }
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [pageId, project.id]);
+  }, [pageId, project]);
 
   return (
     <div className="cui min-h-svh bg-(--cui-surface)" data-canvas={dark ? "dark" : "light"}>
       <SiteHeader
         project={project}
-        onSearch={() => {
-          if (pageId) navigate(`site-${project.id}`);
-          window.setTimeout(() => searchRef.current?.focus(), 50);
-        }}
+        onSearch={pageId ? () => openField(project, false) : undefined}
       />
-      {page ? (
-        <SitePage project={project} page={page} />
-      ) : (
-        <SiteHome project={project} searchRef={searchRef} />
-      )}
+      {page ? <SitePage project={project} page={page} /> : <SiteHome project={project} />}
       <SiteFooter project={project} />
       <BackToCorpus project={project} />
     </div>
