@@ -14,7 +14,8 @@ import {
 import { navigate } from "@/lib/router";
 import { folderName } from "@/data/handbook-pages";
 
-function tell(title: string, description: string, undo: Undo) {
+/** Says what happened, with a way to take it back. */
+export function tell(title: string, description: string | undefined, undo: Undo) {
   const id = toast.add({
     title,
     description,

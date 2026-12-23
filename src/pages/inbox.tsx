@@ -4,7 +4,6 @@
 // and proposed-petals.md.
 import * as React from "react";
 import { ChevronLeftIcon } from "lucide-react";
-import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -20,13 +19,20 @@ import { CorpusMark } from "@/components/corpus-logo";
 import { Prose } from "@/components/prose";
 import { ToolLogo, type ToolId } from "@/components/tool-logo";
 import { modelLabel } from "@/lib/ai-models";
-import { markDone, markOpen, useInbox, type InboxItem, type InboxTarget } from "@/lib/inbox";
+import {
+  answers,
+  type InboxItem,
+  type InboxTarget,
+  markDone,
+  markOpen,
+  setAnswer,
+  useInbox,
+} from "@/lib/inbox";
 import { docsTargets, useDesignTargets } from "@/lib/link-targets";
 import { editPage, pageNow, useDocsProjects } from "@/lib/pages";
 import { useProjects } from "@/lib/projects";
-import { listNames, readersOf } from "@/lib/readers";
+import { nameReaders, readersOf } from "@/lib/readers";
 import { navigate } from "@/lib/router";
-import { kept } from "@/lib/shared";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { splitFrontmatter } from "@core/markdown/frontmatter";
@@ -223,7 +229,7 @@ function Readers({
   const project = useProjects().find((p) => p.name === item.project);
   if (!project) return null;
   const readers = readersOf(project.id);
-  const names = listNames(readers.map((r) => r.name));
+  const names = nameReaders(readers);
   return (
     <p className="flex items-center gap-2.5 text-[13px] text-muted-foreground" aria-live="polite">
       {landed ? (
@@ -245,14 +251,6 @@ function Readers({
     </p>
   );
 }
-
-/** Answers as somebody is changing them, by question, until they're added or dismissed. */
-const answers = kept("corpus.answers", z.record(z.string(), z.string()), {});
-const setAnswer = (id: string, text: string | null) =>
-  answers.set((now) => {
-    const rest = Object.fromEntries(Object.entries(now).filter(([key]) => key !== id));
-    return text === null ? rest : { ...rest, [id]: text };
-  });
 
 function Detail({
   item,

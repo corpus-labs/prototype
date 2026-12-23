@@ -20,6 +20,7 @@ import {
   FieldSeparator,
   FieldSet,
   FieldLegend,
+  FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,6 +45,8 @@ import { toast } from "@/components/ui/toast";
 import { ChoiceTile, CopyButton, PageHeader } from "@/components/common";
 import { SectionList } from "@/components/page-rail";
 import { workspace } from "@/data/workspace";
+import { tell } from "@/lib/page-actions";
+import { startOver } from "@/lib/start-over";
 import { useStore, type Base, type Provider, type Theme } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { AgentsSettings } from "@/pages/agents";
@@ -132,8 +135,30 @@ function General() {
         >
           Save changes
         </Button>
+        <FieldSeparator />
+        <SampleData />
       </FieldGroup>
     </FieldSet>
+  );
+}
+
+function SampleData() {
+  return (
+    <Field orientation="horizontal">
+      <FieldContent>
+        <FieldTitle>Sample data</FieldTitle>
+        <FieldDescription>
+          Acme, Inc is made up. What you write, add, and answer stays in this browser until you
+          start over.
+        </FieldDescription>
+      </FieldContent>
+      <Button
+        variant="outline"
+        onClick={() => tell("Everything is back the way it came", undefined, startOver())}
+      >
+        Start over
+      </Button>
+    </Field>
   );
 }
 
@@ -309,11 +334,11 @@ function AISettings() {
         </Field>
         <FieldSeparator />
         <ToggleRow
-          id="ai-editor"
-          title="Writing assistant in the editor"
-          description="Drafts sections and answers to agent questions for you to review."
-          checked={ai.editor}
-          onChange={(v) => setAI({ editor: v })}
+          id="ai-drafts"
+          title="Draft answers for the inbox"
+          description="When no page answers a question, your model drafts one from what the library knows. A person reviews it."
+          checked={ai.drafts}
+          onChange={(v) => setAI({ drafts: v })}
         />
         <ToggleRow
           id="ai-site"

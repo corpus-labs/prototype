@@ -29,7 +29,6 @@ type AI = {
   provider: Provider;
   model: string;
   key: string;
-  editor: boolean;
   site: boolean;
   drafts: boolean;
   perHour: number;
@@ -218,7 +217,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     provider: "anthropic",
     model: "claude-sonnet-5-5",
     key: "sk-ant-api03-••••••••••••••••••••••••7f3Q",
-    editor: true,
     site: true,
     drafts: true,
     perHour: 20,

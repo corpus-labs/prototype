@@ -44,6 +44,15 @@ export const markDone = (id: string, how: "added" | "closed") =>
 export const markOpen = (id: string) =>
   handled.set((now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== id)));
 
+/** Answers as somebody is changing them, by question, until they're added or dismissed. */
+export const answers = kept("corpus.answers", z.record(z.string(), z.string()), {});
+
+export const setAnswer = (id: string, text: string | null) =>
+  answers.set((now) => {
+    const rest = Object.fromEntries(Object.entries(now).filter(([key]) => key !== id));
+    return text === null ? rest : { ...rest, [id]: text };
+  });
+
 const rollbackNote = savedNotes.find((n) => n.id === "n-rollback")!;
 const loadingNote = savedNotes.find((n) => n.id === "n-loading")!;
 

@@ -33,8 +33,10 @@ export function readersOf(project: ProjectId): ProjectReader[] {
   return [...tools, { id: "site", name: "Handbook site", how: docs.site }];
 }
 
-/** "Claude, Codex, and Cursor", the way the names read in a sentence. */
-export function listNames(names: string[]) {
+/** "Claude, Codex, and the help site", the way the readers are named in a sentence. */
+export function nameReaders(readers: ProjectReader[]) {
+  // A tool's name is a name. A site and a bot are things, so they take "the".
+  const names = readers.map((r) => (r.tool ? r.name : `the ${r.name.toLowerCase()}`));
   if (names.length < 3) return names.join(" and ");
   return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
 }
