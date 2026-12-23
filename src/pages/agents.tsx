@@ -299,11 +299,7 @@ function ToolConsole() {
         )}
         {result?.gap && (
           <div className="border-t p-3">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigate(`edit-${questions.find((q) => q.id === result.gap)?.fileId}`)}
-            >
+            <Button variant="outline" size="sm" onClick={() => navigate(`inbox-${result.gap}`)}>
               Write the answer
             </Button>
           </div>

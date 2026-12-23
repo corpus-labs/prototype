@@ -3,25 +3,7 @@
 // match-coverage idea as gaps (fewer than half the question's words found).
 // A real version calls the owner's AI provider with the matched section as context.
 import type { DocPage } from "@/data/workspace";
-
-const STOP = new Set(
-  (
-    "a an the and or but to of in on for with at by from is are was be do does did can could " +
-    "i you we my your our it its how what when where which who why will would should there this " +
-    "that these those me us any about into if so as have has get"
-  ).split(" "),
-);
-
-/** Lowercase, drop filler words, and fold simple plurals so "refunds" finds "refund". */
-function words(text: string): string[] {
-  return (text.toLowerCase().match(/[a-z0-9]+/g) ?? [])
-    .filter((w) => w.length > 1 && !STOP.has(w))
-    .map((w) => {
-      if (w.length > 4 && w.endsWith("ies")) return `${w.slice(0, -3)}y`;
-      if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) return w.slice(0, -1);
-      return w;
-    });
-}
+import { words } from "@/lib/words";
 
 /** Markdown to the plain sentences a customer reads in a chat reply. */
 function plain(md: string) {

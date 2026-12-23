@@ -3,7 +3,6 @@ import {
   agentStats,
   components,
   docsProjectOf,
-  docsProjects,
   guidelineFiles,
   tokens,
   workspace,
@@ -11,6 +10,7 @@ import {
   type ProjectKind,
 } from "@/data/workspace";
 import { useInbox } from "@/lib/inbox";
+import { useDocsProjects } from "@/lib/pages";
 import { useStore } from "@/lib/store";
 
 export type ProjectId = "charged-ui" | "handbook" | "help";
@@ -43,6 +43,7 @@ export const KIND_LABEL: Record<ProjectKind, string> = {
 
 export function useProjects(): ProjectSummary[] {
   const { commits } = useStore();
+  const docs = useDocsProjects();
   // Questions wait in the inbox, so the counts here fall as they're answered there.
   const inbox = useInbox();
   const openIn = (name: string) =>
@@ -66,7 +67,7 @@ export function useProjects(): ProjectSummary[] {
         ["Guidelines", guidelineFiles.length],
       ],
     },
-    ...docsProjects.map((d): ProjectSummary => ({
+    ...docs.map((d): ProjectSummary => ({
       id: d.id,
       name: d.name,
       kind: d.kind,
@@ -101,8 +102,8 @@ export function useCurrentProject(route: string) {
 }
 
 /** Pages grouped by folder, in the order folders first appear. */
-export function foldersOf(pages: DocPage[]): [string, DocPage[]][] {
-  const out = new Map<string, DocPage[]>();
+export function foldersOf<P extends DocPage>(pages: P[]): [string, P[]][] {
+  const out = new Map<string, P[]>();
   for (const p of pages) out.set(p.folder, [...(out.get(p.folder) ?? []), p]);
   return [...out];
 }

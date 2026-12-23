@@ -4,6 +4,7 @@
 // and proposed-petals.md.
 import * as React from "react";
 import { ChevronLeftIcon } from "lucide-react";
+import { z } from "zod";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -13,22 +14,26 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { Dot, linkClass } from "@/components/common";
 import { CorpusMark } from "@/components/corpus-logo";
+import { Prose } from "@/components/prose";
 import { ToolLogo, type ToolId } from "@/components/tool-logo";
-import { docsProjects, helpCenter } from "@/data/workspace";
-import { getDraft, setDraft } from "@/lib/docs-drafts";
-import { markDone, useInbox, type InboxItem, type InboxTarget } from "@/lib/inbox";
+import { modelLabel } from "@/lib/ai-models";
+import { markDone, markOpen, useInbox, type InboxItem, type InboxTarget } from "@/lib/inbox";
+import { docsTargets, useDesignTargets } from "@/lib/link-targets";
+import { editPage, pageNow, useDocsProjects } from "@/lib/pages";
 import { useProjects } from "@/lib/projects";
 import { listNames, readersOf } from "@/lib/readers";
 import { navigate } from "@/lib/router";
+import { kept } from "@/lib/shared";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { splitFrontmatter } from "@core/markdown/frontmatter";
-import { modelLabel } from "@/pages/editor";
-import { MdxPeople } from "@/pages/guidelines";
+
+const DocsEditor = React.lazy(() =>
+  import("@/components/docs-editor/docs-editor").then((m) => ({ default: m.DocsEditor })),
+);
 
 /** The list and the item sit side by side from here up. Below it, one shows at a time. */
 const WIDE = "(min-width: 1024px)";
@@ -111,51 +116,53 @@ function Row({
   );
 }
 
-/** Adds text to the end of its page: a commit for a component file, an in-tab draft for a docs page. */
+/** Adds text to the end of its page: a commit for a component file, an edit for a docs page. */
 function useApply() {
-  const store = useStore();
+  const { files, commit } = useStore();
   return (item: InboxItem, target: InboxTarget, text: string, message: string) => {
-    if (target.kind === "component") {
-      const body = store.files[target.fileId] ?? store.saved[target.fileId] ?? "";
-      store.commit({
+    const onto = (body: string) => `${body.trimEnd()}\n\n${text.trim()}\n`.trimStart();
+    if (target.kind === "component")
+      commit({
         fileId: target.fileId,
         message,
         mode: "main",
-        body: `${body.replace(/\s*$/, "")}\n\n${text}\n`,
+        body: onto(files[target.fileId] ?? ""),
       });
-    } else {
-      const project = docsProjects.find((p) => p.id === target.projectId)!;
-      const page = project.pages.find((p) => p.id === target.pageId)!;
-      const current = getDraft(page.id) ?? {
-        title: page.title,
-        description: page.description,
-        body: page.body,
-      };
-      setDraft(page.id, { ...current, body: `${current.body.replace(/\s*$/, "")}\n\n${text}\n` });
+    else {
+      const page = pageNow(target.projectId, target.pageId);
+      if (page) editPage(target.projectId, target.pageId, { body: onto(page.body) });
     }
-    markDone(item.id);
+    markDone(item.id, "added");
   };
 }
 
 /** Where a page's file is, and its last section as it reads right now. */
 function useEndOf(target: InboxTarget) {
-  const { files, saved } = useStore();
+  const { files } = useStore();
+  const projects = useDocsProjects();
   const last = (body: string) =>
     body
       .trim()
       .split(/^(?=## )/m)
       .at(-1) ?? "";
-  if (target.kind === "component") {
-    const mdx = files[target.fileId] ?? saved[target.fileId] ?? "";
+  if (target.kind === "component")
     return {
       path: `docs/components/${target.fileId}.mdx`,
-      tail: last(splitFrontmatter(mdx).body),
+      tail: last(splitFrontmatter(files[target.fileId] ?? "").body),
     };
-  }
-  const page = docsProjects
-    .find((p) => p.id === target.projectId)!
-    .pages.find((p) => p.id === target.pageId)!;
-  return { path: page.path, tail: last(getDraft(page.id)?.body ?? page.body) };
+  const page = projects
+    .find((p) => p.id === target.projectId)
+    ?.pages.find((p) => p.id === target.pageId);
+  return { path: page?.path ?? "", tail: last(page?.body ?? "") };
+}
+
+/** Everything the answer can link to: the pages of the project it goes in. */
+function usePagesNear(target: InboxTarget) {
+  const projects = useDocsProjects();
+  const design = useDesignTargets();
+  if (target.kind === "component") return design;
+  const project = projects.find((p) => p.id === target.projectId);
+  return project ? docsTargets(project) : [];
 }
 
 /**
@@ -185,7 +192,7 @@ function PageEnd({
         inert
         className="flex max-h-36 flex-col justify-end overflow-hidden mask-t-from-10% mask-t-to-100% px-5 pb-7 opacity-60 md:px-8"
       >
-        <MdxPeople body={tail} />
+        <Prose body={tail} />
       </div>
       <div
         className={cn(
@@ -239,8 +246,13 @@ function Readers({
   );
 }
 
-/** Answers being written, by question, for the rest of this tab. */
-const typed = new Map<string, string>();
+/** Answers as somebody is changing them, by question, until they're added or dismissed. */
+const answers = kept("corpus.answers", z.record(z.string(), z.string()), {});
+const setAnswer = (id: string, text: string | null) =>
+  answers.set((now) => {
+    const rest = Object.fromEntries(Object.entries(now).filter(([key]) => key !== id));
+    return text === null ? rest : { ...rest, [id]: text };
+  });
 
 function Detail({
   item,
@@ -256,7 +268,7 @@ function Detail({
   /** Move the reader here: the last item was handled, rather than another one picked. */
   focus: boolean;
 }) {
-  const { ai, setPendingDraft } = useStore();
+  const { ai } = useStore();
   const apply = useApply();
   const { target, draft } = item;
   const heading = React.useRef<HTMLHeadingElement>(null);
@@ -264,33 +276,43 @@ function Detail({
     if (focus) heading.current?.focus({ preventScroll: true });
   }, [focus]);
 
-  // Without a draft, a person writes the answer here and picks the page it goes on. What they
-  // typed is kept while they look at something else.
-  const [answer, setAnswer] = React.useState(() => typed.get(item.id) ?? "");
-  const [pageId, setPageId] = React.useState("licenses");
-  const pages = helpCenter.pages;
+  // Without a page, whoever answers picks one. The sample's question is about price, so it
+  // starts on Licenses.
+  const projects = useDocsProjects();
+  const home = projects.find((p) => p.name === item.project) ?? projects.at(-1)!;
+  const [picked, setPicked] = React.useState("licenses");
+  const page = home.pages.find((p) => p.id === picked) ?? home.pages.at(-1)!;
   const place: InboxTarget = target ?? {
     kind: "page",
-    projectId: "help",
-    pageId,
-    title: pages.find((p) => p.id === pageId)!.title,
-    route: `help-${pageId}`,
+    projectId: home.id,
+    pageId: page.id,
+    title: page.title || "Untitled",
+    route: `${home.id}-${page.id}`,
   };
+  const pages = usePagesNear(place);
+
+  // The words are the reader's to change right here, before they go on the page. The editor
+  // loads its text once, so it keeps what it was given and only the store sees each change.
+  const suggested = draft?.text ?? `## ${item.title}\n\n`;
+  const [first] = React.useState(() => answers.get()[item.id] ?? suggested);
+  const text = answers.use()[item.id] ?? suggested;
+  const empty = !text.replace(/^#+ .*$/m, "").trim();
+
   // Held once the answer lands: from then on the end of the page is the answer itself.
   const end = useEndOf(place);
   const [before, setBefore] = React.useState(end);
   if (!landed && (before.path !== end.path || before.tail !== end.tail)) setBefore(end);
 
   const add = () => {
-    const text = draft ? draft.text : `## ${item.title}\n\n${answer.trim()}`;
     onLand();
     apply(item, place, text, draft?.commit ?? `Answer “${item.title}”`);
+    setAnswer(item.id, null);
     const id = toast.add({
       title: `Added to ${place.title}`,
       description:
         place.kind === "component"
-          ? "Committed to main. Agents get the new section on their next request."
-          : "Kept in this tab with the page’s other edits, until Phase 5 can write the file.",
+          ? "Committed to main. Agents get it on their next request."
+          : "Kept in this browser with your other changes.",
       actionProps: {
         children: "Open page",
         onClick: () => {
@@ -301,21 +323,19 @@ function Detail({
     });
   };
 
-  const open = () => {
-    if (!target || !draft) return;
-    if (target.kind === "component" && item.kind === "question") {
-      // The component editor streams the draft in, ready to adjust before committing.
-      setPendingDraft(item.id);
-      navigate(`edit-${target.fileId}`);
-      return;
-    }
-    if (target.kind === "page") apply(item, target, draft.text, draft.commit);
-    navigate(target.route);
-  };
-
   const dismiss = (title: string) => {
-    toast.add({ title });
     onDismiss();
+    const id = toast.add({
+      title,
+      actionProps: {
+        children: "Undo",
+        onClick: () => {
+          markOpen(item.id);
+          toast.close(id);
+          navigate(`inbox-${item.id}`);
+        },
+      },
+    });
   };
 
   return (
@@ -347,10 +367,15 @@ function Detail({
         {item.title}
       </h1>
       {item.asks ? (
-        <p className="mt-3 text-[15px] text-muted-foreground" aria-live="polite">
+        <p
+          className="mt-3 max-w-[60ch] text-[15px] text-pretty text-muted-foreground"
+          aria-live="polite"
+        >
           {landed
             ? `Asked ${item.asks} times. The next one gets an answer.`
-            : `Asked ${item.asks} times this week. No page answered it.`}
+            : draft
+              ? `Asked ${item.asks} times this week. No page answered it.`
+              : `Asked ${item.asks} times this week. No page or saved note covers it, so Corpus won’t guess. Somebody who knows writes it once.`}
         </p>
       ) : (
         <p className="mt-3 max-w-[60ch] text-[15px] text-pretty text-muted-foreground">
@@ -358,76 +383,65 @@ function Detail({
         </p>
       )}
 
-      <section className="mt-8">
-        {draft ? (
-          <PageEnd
-            path={before.path}
-            tail={before.tail}
-            landed={landed}
-            aside={
-              <span>
-                {item.kind === "question"
-                  ? `Drafted by ${modelLabel(ai.provider, ai.model)} from ${draft.source}`
-                  : draft.source}
-              </span>
-            }
-          >
-            <MdxPeople body={draft.text} />
-          </PageEnd>
-        ) : (
-          <>
-            <p className="mb-6 max-w-[60ch] text-[15px] leading-relaxed text-pretty">
-              No page or saved note covers this, so Corpus won’t guess at an answer. Somebody who
-              knows writes it once, and every reader gets it.
-            </p>
-            <PageEnd
-              path={before.path}
-              tail={before.tail}
-              landed={landed}
-              aside={
-                <Select
-                  items={pages.map((p) => ({ value: p.id, label: p.title }))}
-                  value={pageId}
-                  onValueChange={(v) => v && setPageId(v)}
-                  disabled={landed}
-                >
-                  <SelectTrigger size="sm" aria-label="Page the answer goes on">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="end">
-                    {pages.map((p) => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              }
-            >
-              <h2 className="text-xl leading-snug font-semibold tracking-[-0.02em]">
-                {item.title}
-              </h2>
-              <Textarea
-                value={answer}
-                onChange={(e) => {
-                  typed.set(item.id, e.target.value);
-                  setAnswer(e.target.value);
-                }}
-                readOnly={landed}
-                aria-label="Answer"
+      <section className="mt-8" aria-label="The answer, on its page">
+        <PageEnd
+          path={before.path}
+          tail={before.tail}
+          landed={landed}
+          aside={
+            target ? (
+              draft && (
+                <span>
+                  {item.kind === "question"
+                    ? `Drafted by ${modelLabel(ai.provider, ai.model)} from ${draft.source}`
+                    : draft.source}
+                </span>
+              )
+            ) : (
+              <Select
+                items={home.pages.map((p) => ({ value: p.id, label: p.title || "Untitled" }))}
+                value={page.id}
+                onValueChange={(v) => v && setPicked(v)}
+                disabled={landed}
+              >
+                <SelectTrigger size="sm" aria-label="Page the answer goes on">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {home.pages.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.title || "Untitled"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )
+          }
+        >
+          {landed ? (
+            <Prose body={text} />
+          ) : (
+            <React.Suspense fallback={<Prose body={first} />}>
+              <DocsEditor
+                value={first}
+                onChange={(next) => setAnswer(item.id, next)}
+                pagePath={before.path}
+                pages={pages}
+                gutter={false}
+                mdx={place.kind === "component"}
                 placeholder="Write the answer once"
-                className="mt-3 field-sizing-content min-h-14 resize-none rounded-none border-0 bg-transparent p-0 text-[15px] leading-relaxed shadow-none placeholder:text-foreground/45 focus-visible:ring-0 md:text-[15px] dark:bg-transparent"
+                label={`Answer to “${item.title}”`}
               />
-            </PageEnd>
-          </>
-        )}
+            </React.Suspense>
+          )}
+        </PageEnd>
       </section>
 
       {/* Always in reach: the drafts run long, and this is the decision. */}
       <footer className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] z-10 mt-auto pt-8 md:bottom-0">
         <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t bg-background/92 py-4 backdrop-blur-md">
           <div className="flex gap-2 max-sm:flex-wrap">
-            <Button onClick={add} disabled={landed || (!draft && !answer.trim())}>
+            <Button onClick={add} disabled={landed || empty}>
               {/* Phones fit the three buttons on one line only with the short name. */}
               <span>
                 {landed ? "Added to " : "Add to "}
@@ -436,8 +450,8 @@ function Detail({
               </span>
             </Button>
             {draft ? (
-              <Button variant="outline" onClick={open} disabled={landed}>
-                {item.kind === "question" ? "Edit in the page" : `Open ${place.title}`}
+              <Button variant="outline" onClick={() => navigate(place.route)} disabled={landed}>
+                Open the page
               </Button>
             ) : (
               <Button
@@ -636,7 +650,7 @@ export function Inbox({ id }: { id: string | null }) {
             }
             onDismiss={() => {
               const next = after(selected);
-              markDone(selected.id);
+              markDone(selected.id, "closed");
               moveOn(next);
             }}
           />

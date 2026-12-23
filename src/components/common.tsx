@@ -298,10 +298,13 @@ export function CodeBlock({
 export function ReaderSwitch({
   value,
   onChange,
+  compact,
   className,
 }: {
   value: Reader;
   onChange: (r: Reader) => void;
+  /** In the top bar, where the names show only when there's room for them. */
+  compact?: boolean;
   className?: string;
 }) {
   return (
@@ -310,6 +313,7 @@ export function ReaderSwitch({
       onChange={(v) => onChange(v as Reader)}
       aria-label="Read this page as"
       className={className}
+      labelClassName={compact ? "hidden @4xl/topbar:inline" : undefined}
       options={[
         { value: "people", label: "People", icon: BookOpenTextIcon, title: "Read as people do" },
         {
@@ -335,6 +339,7 @@ export function SegmentedControl({
   onChange,
   options,
   className,
+  labelClassName,
   "aria-label": ariaLabel,
 }: {
   value: string;
@@ -347,6 +352,8 @@ export function SegmentedControl({
     className?: string;
   }[];
   className?: string;
+  /** For the words in each option, which can step aside for its icon. */
+  labelClassName?: string;
   "aria-label": string;
 }) {
   return (
@@ -363,13 +370,14 @@ export function SegmentedControl({
           key={o.value}
           value={o.value}
           aria-label={o.title}
+          title={labelClassName && o.title}
           className={cn(
             "h-6 gap-1.5 border border-transparent px-2 text-foreground/60 hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:text-muted-foreground dark:aria-pressed:border-input dark:aria-pressed:bg-input/30 dark:aria-pressed:text-foreground",
             o.className,
           )}
         >
           {o.icon && <o.icon />}
-          {o.label}
+          {labelClassName ? <span className={labelClassName}>{o.label}</span> : o.label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>

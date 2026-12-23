@@ -1,12 +1,15 @@
 // Exploration: one inbox for everything that waits on a person. Questions nobody could
 // answer, and notes agents saved, each with the page it belongs on and a draft to add.
-// Sample data only; adding an answer uses the prototype's simulated commit and the
-// docs editor's in-tab drafts. See docs/decisions/proposed-library-and-inbox.md.
-import * as React from "react";
+// Sample data only; adding an answer uses the prototype's simulated commit for component
+// files, and the pages kept in this browser for docs.
+// See docs/decisions/proposed-library-and-inbox.md.
+import { z } from "zod";
 
 import { drafts as componentDrafts, handbook, helpCenter } from "@/data/workspace";
 import { savedNotes } from "@/data/plugins";
-import { useStore } from "@/lib/store";
+import { docsProjectNow, useDocsProjects } from "@/lib/pages";
+import { kept } from "@/lib/shared";
+import { SAMPLE_FILES, useStore } from "@/lib/store";
 
 /** Where an answer lands: a component's MDX file, or a docs page. */
 export type InboxTarget =
@@ -32,34 +35,23 @@ export type InboxItem = {
   draft?: { text: string; source: string; summary: string; commit: string };
 };
 
-let done: string[] = [];
-const listeners = new Set<() => void>();
+/** What somebody did with an item: put its words on a page, or closed it. */
+export const handled = kept("corpus.inbox", z.record(z.string(), z.enum(["added", "closed"])), {});
 
-/** Mark an item handled for the rest of this tab: added, assigned, or dismissed. */
-export function markDone(id: string) {
-  done = [...done, id];
-  listeners.forEach((l) => l());
-}
+export const markDone = (id: string, how: "added" | "closed") =>
+  handled.set((now) => ({ ...now, [id]: how }));
 
-function useDone() {
-  return React.useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => {
-        listeners.delete(l);
-      };
-    },
-    () => done,
-  );
-}
+export const markOpen = (id: string) =>
+  handled.set((now) => Object.fromEntries(Object.entries(now).filter(([key]) => key !== id)));
 
 const rollbackNote = savedNotes.find((n) => n.id === "n-rollback")!;
 const loadingNote = savedNotes.find((n) => n.id === "n-loading")!;
 
 /** Everything waiting on a person, unanswered questions first, most asked first. */
 export function useInbox(): InboxItem[] {
-  const { resolved } = useStore();
-  const handled = useDone();
+  const { files, resolved } = useStore();
+  const projects = useDocsProjects();
+  const done = handled.use();
   const loading = componentDrafts["q-loading"];
   const nesting = componentDrafts["q-nesting"];
   const items: InboxItem[] = [
@@ -133,5 +125,26 @@ export function useInbox(): InboxItem[] {
       },
     },
   ];
-  return items.filter((i) => !handled.includes(i.id) && !resolved.includes(i.id));
+  // The page an item belongs on, as it is now. A question outlives a page that was deleted.
+  const live = items.map((item): InboxItem => {
+    const { target } = item;
+    if (target?.kind !== "page") return item;
+    const page = projects
+      .find((p) => p.id === target.projectId)
+      ?.pages.find((p) => p.id === target.pageId);
+    return { ...item, target: page && { ...target, title: page.title || "Untitled" } };
+  });
+  // Discarding the page an answer was added to takes the answer away, so the question is back.
+  const stands = ({ target }: InboxItem) =>
+    !target ||
+    (target.kind === "component"
+      ? files[target.fileId] !== SAMPLE_FILES[target.fileId]
+      : docsProjectNow(target.projectId).pages.some(
+          (p) => p.id === target.pageId && p.state !== "same",
+        ));
+  return live.filter((i) => {
+    if (resolved.includes(i.id)) return false;
+    const how = done[i.id];
+    return !how || (how === "added" && !stands(i));
+  });
 }

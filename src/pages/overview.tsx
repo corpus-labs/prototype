@@ -9,7 +9,8 @@ import { ComponentThumb, CuiScope } from "@/components/charged-ui";
 import { Dot, Section, StatusLabel, copyText, linkClass } from "@/components/common";
 import { useLit } from "@/components/petals";
 import { HomeHeader, useProjectMap } from "@/components/project-home";
-import { components, guidelineFiles, tokens, workspace } from "@/data/workspace";
+import { components, tokens, workspace } from "@/data/workspace";
+import { useGuides } from "@/lib/link-targets";
 import { navigate } from "@/lib/router";
 import { PAGE_PARTS, partsOf, useComponentDocs } from "@/lib/component-docs";
 import { useStore } from "@/lib/store";
@@ -99,6 +100,7 @@ function Coverage({ rows }: { rows: ReturnType<typeof useCoverage> }) {
 /** Charged UI's home: what it is, what's waiting, then its components, guidelines, and tokens. */
 export function Overview() {
   const { commits, dark } = useStore();
+  const guides = useGuides();
   const rows = useCoverage();
   const live = rows.filter((r) => r.c.status !== "deprecated");
   const complete = live.filter((r) => !r.has.includes(false)).length;
@@ -200,7 +202,7 @@ export function Overview() {
         <div className="grid grid-cols-[minmax(0,1fr)] gap-16 lg:grid-cols-2 lg:gap-14">
           <Section title="Guidelines">
             <ul className="divide-y border-y">
-              {guidelineFiles.map((g) => (
+              {guides.map((g) => (
                 <li key={g.id}>
                   <a
                     href={`#guide-${g.id}`}

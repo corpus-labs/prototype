@@ -7,15 +7,15 @@ import { CheckIcon, CopyIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react
 import { toast } from "@/components/ui/toast";
 import { CorpusMark } from "@/components/corpus-logo";
 import { copyText } from "@/components/common";
+import { Prose } from "@/components/prose";
 import type { DocPage, DocsProject } from "@/data/workspace";
 import { resolveLink } from "@core/markdown/links";
-import { LinkResolver } from "@/lib/mdx-lite";
+import { useDocsProjects } from "@/lib/pages";
 import { foldersOf } from "@/lib/projects";
 import { navigate } from "@/lib/router";
 import { useStore } from "@/lib/store";
 import { answerFrom, type BotReply } from "@/lib/support";
 import { cn } from "@/lib/utils";
-import { MdxPeople } from "@/pages/guidelines";
 
 /** Getting started first, the way readers expect a help center to open. */
 function topics(pages: DocPage[]) {
@@ -463,9 +463,7 @@ function SitePage({ project, page }: { project: DocsProject; page: DocPage }) {
         <p className="mt-3 text-[13px] text-(--cui-muted)">Updated {page.updated.toLowerCase()}</p>
 
         <div className="mt-8 border-t border-(--cui-line) pt-8">
-          <LinkResolver.Provider value={resolve}>
-            <MdxPeople body={page.body} />
-          </LinkResolver.Provider>
+          <Prose body={page.body} resolve={resolve} />
         </div>
 
         <div className="mt-12 flex flex-wrap items-center gap-3 border-t border-(--cui-line) pt-6 text-sm">
@@ -553,6 +551,16 @@ function SitePage({ project, page }: { project: DocsProject; page: DocPage }) {
 
 /* The site ---------------------------------------------------------------- */
 
+/** `site-help` is a docs project's published home page, `site-help-refunds` one of its pages. */
+export function useSite(route: string) {
+  const projects = useDocsProjects();
+  if (!route.startsWith("site-")) return null;
+  const rest = route.slice("site-".length);
+  const project = projects.find((p) => rest === p.id || rest.startsWith(`${p.id}-`));
+  if (!project) return null;
+  return { project, pageId: rest === project.id ? null : rest.slice(project.id.length + 1) };
+}
+
 /** A docs project's published site: its home page, or one page with the article list beside it. */
 export function PublishedSite({
   project,
@@ -560,6 +568,7 @@ export function PublishedSite({
 }: {
   project: DocsProject;
   pageId: string | null;
+  section: string | null;
 }) {
   const { dark } = useStore();
   const page = pageId ? project.pages.find((p) => p.id === pageId) : undefined;

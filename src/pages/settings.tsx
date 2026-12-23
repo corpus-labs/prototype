@@ -49,7 +49,7 @@ import { cn } from "@/lib/utils";
 import { AgentsSettings } from "@/pages/agents";
 import { IntegrationsSettings } from "@/pages/integrations";
 import { PluginsSettings } from "@/pages/plugins";
-import { modelLabel } from "@/pages/editor";
+import { modelLabel } from "@/lib/ai-models";
 
 function ToggleRow({
   id,
@@ -627,7 +627,9 @@ export function WorkspaceSettings({ focus }: { focus?: string }) {
       {/* Every setting on one page, with the list of sections beside it wherever there's room. */}
       <div className="mt-10 grid gap-x-14 lg:grid-cols-[11rem_minmax(0,1fr)]">
         <nav aria-label="Settings" className="hidden lg:sticky lg:top-20 lg:block lg:self-start">
-          <SectionList sections={sections.map((sec) => [sec.id, sec.label])} />
+          <SectionList
+            sections={sections.map((sec) => ({ id: sec.id, text: sec.label, depth: 2 }))}
+          />
         </nav>
         <div className="min-w-0 divide-y max-lg:border-t">
           {sections.map((sec) => (

@@ -5,23 +5,24 @@ import * as React from "react";
 
 import { Facts } from "@/components/common";
 import { PetalMap, type MapItem } from "@/components/petals";
-import { components, docsProjects, guidelineFiles, workspace } from "@/data/workspace";
-import { useDocDrafts, withDraft } from "@/lib/docs-drafts";
+import { components, workspace } from "@/data/workspace";
 import { useInbox } from "@/lib/inbox";
+import { useGuides } from "@/lib/link-targets";
+import { useDocsProject } from "@/lib/pages";
 import type { ProjectId } from "@/lib/projects";
 import { cn } from "@/lib/utils";
 
 /** Every page in a project, then the questions waiting in the inbox that none of them answers. */
 export function useProjectMap(project: ProjectId): MapItem[] {
-  const drafts = useDocDrafts();
   const inbox = useInbox();
-  const docs = docsProjects.find((d) => d.id === project);
+  const guides = useGuides();
+  const docs = useDocsProject(project);
   const page = (id: string, label: string): MapItem => ({ id, label, route: id, state: "full" });
   const pages = docs
-    ? docs.pages.map((p) => page(`${docs.id}-${p.id}`, withDraft(p, drafts).title))
+    ? docs.pages.map((p) => page(`${docs.id}-${p.id}`, p.title || "Untitled"))
     : [
         ...components.map((c) => page(`component-${c.id}`, c.name)),
-        ...guidelineFiles.map((g) => page(`guide-${g.id}`, g.title)),
+        ...guides.map((g) => page(`guide-${g.id}`, g.title)),
         page("tokens", "Tokens"),
       ];
   const name = docs?.name ?? workspace.name;

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CircleAlertIcon, DownloadIcon, FileCodeIcon, SearchIcon } from "lucide-react";
+import { CircleAlertIcon, DownloadIcon, SearchIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import {
   Table,
   TableBody,
@@ -35,31 +34,27 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "@/components/ui/toast";
 import { CButton, ComponentThumb, CuiScope, type CButtonProps } from "@/components/charged-ui";
 import {
-  AgentPane,
   CodeBlock,
   DocSection,
-  Dot,
   Facts,
   PageHeader,
-  ReaderSwitch,
   SegmentedControl,
   StatusLabel,
   ViewSwitch,
-  headActionsClass,
-  headRowClass,
   linkClass,
   proseClass,
-  useEffectiveReader,
   useViewMode,
 } from "@/components/common";
-import { PageRail, RailPart, headingsOf } from "@/components/page-rail";
 import { PageMark } from "@/components/petals";
-import { components, questions, tokens, type ComponentDoc } from "@/data/workspace";
+import { Missing, WrittenPage } from "@/components/written-page";
+import { components, tokens, type ComponentDoc } from "@/data/workspace";
 import { componentJSON, componentLines, includeSnippet } from "@/lib/agent-format";
 import { PAGE_PARTS, partsOf, useComponentDocs, withWritten } from "@/lib/component-docs";
+import { useDesignTargets } from "@/lib/link-targets";
 import { joinFrontmatter, splitFrontmatter } from "@core/markdown/frontmatter";
+import { outline, type Heading } from "@core/markdown/outline";
 import { navigate } from "@/lib/router";
-import { useStore } from "@/lib/store";
+import { SAMPLE_FILES, newComponentFront, useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 /* ---------------------------------------------------------------- Gallery */
@@ -556,44 +551,22 @@ function StaticPreview({ c }: { c: ComponentDoc }) {
 
 /* ---------------------------------------------------------------- People */
 
-/**
- * The page's sections for “On this page”: the preview, then the written page's own headings,
- * then what comes from the schema.
- */
-type PageDoc = ComponentDoc & { writtenBody?: string };
-
-function outline(c: PageDoc): [string, string][] {
-  const toc: [string, string][] = [
-    ["preview", "Preview"],
-    ...headingsOf(c.writtenBody ?? ""),
-    ["props", "Props"],
-  ];
-  if (c.tokens?.length) toc.push(["tokens", "Tokens"]);
-  return toc;
-}
-
+/** What the schema says about the component, and what its page still needs. */
 function MetaRow({ c }: { c: ComponentDoc }) {
-  return (
-    <Facts
-      items={[
-        ["Status", <StatusLabel status={c.status} />],
-        ["Category", c.category],
-        ...(c.status === "deprecated"
-          ? []
-          : ([
-              [
-                "Page",
-                <span className="inline-flex items-baseline gap-1.5">
-                  <PageMark has={partsOf(c)} className="size-3.5 self-center" />
-                  {partsOf(c).filter(Boolean).length} of 4 parts
-                </span>,
-              ],
-            ] as [string, React.ReactNode][])),
-        ["Machine name", <code className="font-mono text-[13px]">{c.machine}</code>],
-        ["Updated", c.updated.toLowerCase()],
-      ]}
-    />
+  const has = partsOf(c);
+  const missing = PAGE_PARTS.filter((_, i) => !has[i]);
+  const facts: [string, React.ReactNode][] = [
+    ["Status", <StatusLabel status={c.status} />],
+    ["Category", c.category],
+    ["Machine name", <code className="font-mono text-[13px]">{c.machine}</code>],
+  ];
+  if (c.status === "deprecated") return <Facts className="mt-5" items={facts} />;
+  facts.push(
+    missing.length
+      ? ["Still needs", missing.join(" and ").toLowerCase()]
+      : ["Agent requests", `${c.requests} this week`],
   );
+  return <Facts className="mt-5" items={facts} />;
 }
 
 function RelatedLinks({ ids }: { ids: string[] }) {
@@ -635,176 +608,129 @@ function RelatedLinks({ ids }: { ids: string[] }) {
  */
 function ComponentPeople({ c, written }: { c: ComponentDoc; written: React.ReactNode }) {
   return (
-    <div>
-      <MetaRow c={c} />
+    <div className="grid gap-14">
+      <section id="sec-preview" className="scroll-mt-20">
+        {c.id === "button" ? <ButtonPlayground /> : <StaticPreview c={c} />}
+      </section>
 
-      <div className="mt-8 grid gap-16">
-        <section id="sec-preview" className="scroll-mt-20">
-          {c.id === "button" ? <ButtonPlayground /> : <StaticPreview c={c} />}
-        </section>
+      <section aria-label="Written page" className="min-w-0">
+        {written}
+      </section>
 
-        <section aria-label="Written page" className="min-w-0">
-          {written}
-        </section>
-
-        <DocSection
-          k="props"
-          id="sec-props"
-          title="Props"
-          description={
-            <>
-              From <code className="font-mono text-[13px]">{c.file}</code>
-            </>
-          }
-        >
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="h-9 pl-0 text-xs font-medium text-muted-foreground">
-                  Prop
-                </TableHead>
-                <TableHead className="hidden h-9 text-xs font-medium text-muted-foreground md:table-cell">
-                  Default
-                </TableHead>
-                <TableHead className="h-9 pr-0 text-xs font-medium text-muted-foreground">
-                  Description
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {c.props.map((p) => (
-                <TableRow key={p.name} className="hover:bg-transparent">
-                  <TableCell className="py-3.5 pl-0 align-top">
-                    <div className="flex items-baseline gap-2">
-                      <code className="font-mono text-[13px] font-medium">{p.name}</code>
-                      {p.required && (
-                        <span className="text-xs text-muted-foreground">Required</span>
-                      )}
-                    </div>
-                    <div className="mt-1 max-w-48 font-mono text-xs whitespace-normal text-muted-foreground">
-                      {p.type}
-                    </div>
-                    {p.default && (
-                      <div className="mt-1 text-xs text-muted-foreground md:hidden">
-                        Default <code className="font-mono">{p.default}</code>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className="hidden py-3.5 align-top font-mono text-xs text-muted-foreground md:table-cell">
-                    {p.default ?? ""}
-                  </TableCell>
-                  <TableCell className="py-3.5 pr-0 align-top text-sm whitespace-normal">
-                    {p.description}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          {c.slots && (
-            <div className="mt-8">
-              <h3 className="text-sm font-semibold">Slots</h3>
-              <dl className="mt-3 grid gap-2 text-sm">
-                {c.slots.map((s) => (
-                  <div key={s.name} className="flex gap-3">
-                    <dt>
-                      <code className="font-mono text-[13px] font-medium">{s.name}</code>
-                    </dt>
-                    <dd className="text-muted-foreground">{s.description}</dd>
+      <DocSection
+        k="props"
+        id="sec-props"
+        title="Props"
+        description={
+          <>
+            From <code className="font-mono text-[13px]">{c.file}</code>
+          </>
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="h-9 pl-0 text-xs font-medium text-muted-foreground">
+                Prop
+              </TableHead>
+              <TableHead className="hidden h-9 text-xs font-medium text-muted-foreground md:table-cell">
+                Default
+              </TableHead>
+              <TableHead className="h-9 pr-0 text-xs font-medium text-muted-foreground">
+                Description
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {c.props.map((p) => (
+              <TableRow key={p.name} className="hover:bg-transparent">
+                <TableCell className="py-3.5 pl-0 align-top">
+                  <div className="flex items-baseline gap-2">
+                    <code className="font-mono text-[13px] font-medium">{p.name}</code>
+                    {p.required && <span className="text-xs text-muted-foreground">Required</span>}
                   </div>
-                ))}
-              </dl>
-            </div>
-          )}
-          {c.id === "button" && (
-            <p className="mt-4 text-xs text-muted-foreground">
-              Agents asked “Is there a danger variant for Button?” 6 times. This table answered it.
-            </p>
-          )}
+                  <div className="mt-1 max-w-48 font-mono text-xs whitespace-normal text-muted-foreground">
+                    {p.type}
+                  </div>
+                  {p.default && (
+                    <div className="mt-1 text-xs text-muted-foreground md:hidden">
+                      Default <code className="font-mono">{p.default}</code>
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="hidden py-3.5 align-top font-mono text-xs text-muted-foreground md:table-cell">
+                  {p.default ?? ""}
+                </TableCell>
+                <TableCell className="py-3.5 pr-0 align-top text-sm whitespace-normal">
+                  {p.description}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {c.slots && (
+          <div className="mt-8">
+            <h3 className="text-sm font-semibold">Slots</h3>
+            <dl className="mt-3 grid gap-2 text-sm">
+              {c.slots.map((s) => (
+                <div key={s.name} className="flex gap-3">
+                  <dt>
+                    <code className="font-mono text-[13px] font-medium">{s.name}</code>
+                  </dt>
+                  <dd className="text-muted-foreground">{s.description}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+        {c.id === "button" && (
+          <p className="mt-4 text-xs text-muted-foreground">
+            Agents asked “Is there a danger variant for Button?” 6 times. This table answered it.
+          </p>
+        )}
+      </DocSection>
+
+      {c.tokens?.length ? (
+        <DocSection k="tokens" id="sec-tokens" title="Tokens">
+          <ul className="grid gap-x-10 sm:grid-cols-2">
+            {c.tokens.map((id) => {
+              const t = tokens.find((x) => x.id === id);
+              return (
+                <li key={id} className="flex items-center gap-3 border-b py-2.5">
+                  {t?.group === "color" ? (
+                    <span
+                      className="size-4 shrink-0 rounded-[5px] ring-1 ring-foreground/10 ring-inset"
+                      style={{ background: t.value }}
+                    />
+                  ) : (
+                    <span className="size-4 shrink-0" aria-hidden />
+                  )}
+                  <a
+                    href="#tokens"
+                    className="truncate font-mono text-[13px] underline-offset-4 hover:underline"
+                  >
+                    {id}
+                  </a>
+                  <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                    {t?.value}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
         </DocSection>
+      ) : null}
 
-        {c.tokens?.length ? (
-          <DocSection k="tokens" id="sec-tokens" title="Tokens">
-            <ul className="grid gap-x-10 sm:grid-cols-2">
-              {c.tokens.map((id) => {
-                const t = tokens.find((x) => x.id === id);
-                return (
-                  <li key={id} className="flex items-center gap-3 border-b py-2.5">
-                    {t?.group === "color" ? (
-                      <span
-                        className="size-4 shrink-0 rounded-[5px] ring-1 ring-foreground/10 ring-inset"
-                        style={{ background: t.value }}
-                      />
-                    ) : (
-                      <span className="size-4 shrink-0" aria-hidden />
-                    )}
-                    <a
-                      href="#tokens"
-                      className="truncate font-mono text-[13px] underline-offset-4 hover:underline"
-                    >
-                      {id}
-                    </a>
-                    <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
-                      {t?.value}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </DocSection>
-        ) : null}
-
-        {c.related?.length ? (
-          <DocSection k="related" title="Related">
-            <RelatedLinks ids={c.related} />
-          </DocSection>
-        ) : null}
-      </div>
+      {c.related?.length ? (
+        <DocSection k="related" title="Related">
+          <RelatedLinks ids={c.related} />
+        </DocSection>
+      ) : null}
     </div>
   );
 }
 
-/** What agents asked about this component, and whether its page answers. */
-function Asked({ c }: { c: ComponentDoc }) {
-  const { resolved } = useStore();
-  const asked = questions.filter(
-    (q) => q.source?.route === `component-${c.id}` || q.fileId === c.id,
-  );
-  return (
-    <RailPart title="Asked this week" aside={c.requests}>
-      {asked.length > 0 ? (
-        <ul className="grid gap-3.5">
-          {asked.map((q) => {
-            const open = q.status === "gap" && !resolved.includes(q.id);
-            return (
-              <li key={q.id} className="text-sm leading-snug">
-                <span className="block text-pretty">{q.text}</span>
-                <span className="mt-1 flex items-baseline gap-3 text-[13px] text-muted-foreground tabular">
-                  <Dot tone={open ? "bad" : "good"}>{q.count} times</Dot>
-                  {open && (
-                    <a
-                      href={`#inbox-${q.id}`}
-                      className={cn(linkClass, "font-normal text-foreground")}
-                    >
-                      Answer it
-                    </a>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      ) : (
-        <p className="text-[13px] leading-5 text-muted-foreground">Every one found an answer.</p>
-      )}
-    </RailPart>
-  );
-}
-
 /* ---------------------------------------------------------------- Detail */
-
-const DocsEditor = React.lazy(() =>
-  import("@/components/docs-editor/docs-editor").then((m) => ({ default: m.DocsEditor })),
-);
 
 /** The page's opening paragraph is its summary, edited as the description under the title. */
 function splitSummary(body: string) {
@@ -818,218 +744,96 @@ function joinSummary(summary: string, rest: string) {
 }
 
 export function ComponentDetail({ id }: { id: string }) {
-  const { reader, setReader, resolved, files, saved, setFile, commit } = useStore();
-  const mode = useEffectiveReader(reader);
+  const { resolved, files, saved, setFile } = useStore();
   const [format, setFormat] = React.useState("Markdown");
-  const [source, setSource] = React.useState(false);
-  // The rich editor loads its text once. Discard and Undo replace it from outside, so they remount it.
-  const [revision, setRevision] = React.useState(0);
+  const pages = useDesignTargets();
   const schema = components.find((x) => x.id === id);
-
-  if (!schema) {
+  if (!schema)
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <p className="text-sm text-muted-foreground">There’s no component called “{id}”.</p>
-        <Button variant="outline" className="mt-4" onClick={() => navigate("components")}>
-          Back to components
-        </Button>
-      </div>
+      <Missing
+        title="There’s no component here"
+        about="Nothing in Charged UI has this address."
+        to="components"
+        action="See every component"
+      />
     );
-  }
 
   const original = saved[id] ?? "";
   const text = files[id] ?? original;
   const changed = text !== original;
-  const { lines: front, body } = splitFrontmatter(text);
+  const { lines, body } = splitFrontmatter(text);
+  // A page nobody has written starts with what the schema already knows.
+  const front = text ? lines : newComponentFront(id);
   const { summary, rest } = splitSummary(body);
-  // What people see and agents get, read from the text as it is now.
-  const c = { ...withWritten(schema, text), writtenBody: rest };
   const write = (nextSummary: string, nextRest: string) =>
-    setFile(id, joinFrontmatter({ lines: front, body: joinSummary(nextSummary, nextRest) }));
+    setFile(
+      id,
+      !original && !nextSummary.trim() && !nextRest.trim()
+        ? ""
+        : joinFrontmatter({ lines: front, body: joinSummary(nextSummary, nextRest) }),
+    );
 
-  const discard = () => {
-    const kept = text;
-    setFile(id, original);
-    setRevision((r) => r + 1);
-    const toastId = toast.add({
-      title: "Changes discarded",
-      description: `${schema.name}’s page matches the last commit again.`,
-      actionProps: {
-        children: "Undo",
-        onClick: () => {
-          setFile(id, kept);
-          setRevision((r) => r + 1);
-          toast.close(toastId);
-        },
-      },
-    });
-  };
-  const commitNow = () => {
-    const done = commit({ fileId: id, message: `Update ${schema.name}`, mode: "main" });
-    toast.add({
-      title: "Committed to main",
-      description: `${done.sha}: Update ${schema.name}. Agents get it on their next request.`,
-    });
-  };
-
-  const lines =
-    format === "JSON" ? componentJSON(c, { resolved }) : componentLines(c, { resolved });
-  const request = (
-    <>
-      <span className="text-muted-foreground">mcp</span> get_component{" "}
-      <span className="text-muted-foreground">{`{ "name": "${c.id}" }`}</span>
-    </>
-  );
-
-  const written = source ? (
-    <Textarea
-      value={rest}
-      onChange={(e) => write(summary, e.target.value)}
-      spellCheck={false}
-      aria-label={`${schema.name} page source`}
-      className="min-h-[50svh] w-full max-w-[72ch] resize-y rounded-none border-0 bg-transparent p-0 font-mono text-[13px] leading-6 shadow-none focus-visible:ring-0 dark:bg-transparent"
-    />
-  ) : (
-    <React.Suspense fallback={<p className="text-sm text-muted-foreground">Loading the page…</p>}>
-      <DocsEditor
-        key={`${id}-${revision}`}
-        value={rest}
-        onChange={(next) => write(summary, next)}
-        pagePath={`docs/components/${id}.mdx`}
-        pages={[]}
-        mdx
-      />
-    </React.Suspense>
-  );
-
-  // The same quiet hover as a sidebar row, so the summary reads as a field.
-  const field =
-    "-mx-2 w-[calc(100%+1rem)] rounded-md bg-transparent px-2 outline-none transition-colors hover:bg-muted/60 focus:bg-transparent";
+  // What people see and agents get, read from the text as it is now.
+  const c = withWritten(schema, text);
+  const sections: Heading[] = [
+    { id: "preview", text: "Preview", depth: 2 },
+    ...outline(rest).filter((h) => h.depth < 4),
+    { id: "props", text: "Props", depth: 2 },
+    ...(c.tokens?.length ? [{ id: "tokens", text: "Tokens", depth: 2 }] : []),
+  ];
 
   return (
-    <div
-      className={cn(
-        "mx-auto w-full px-4 py-8 md:px-8 md:py-12",
-        mode === "split" ? "max-w-[1480px]" : "max-w-[1120px]",
-      )}
-    >
-      <header className="@container">
-        <div className={headRowClass}>
-          <div className="max-w-[72ch] min-w-0 flex-1">
-            <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.03em] md:text-[32px]">
-              {schema.name}
-            </h1>
-            <textarea
-              value={summary}
-              onChange={(e) => write(e.target.value.replace(/\n+/g, " "), rest)}
-              aria-label="Summary"
-              placeholder="Add a one-line summary"
-              rows={2}
-              className={cn(
-                field,
-                "mt-1 field-sizing-content resize-none py-0.5 text-base leading-relaxed text-foreground/75 placeholder:text-muted-foreground/60 md:text-[17px]",
-              )}
-            />
-          </div>
-          <div className={headActionsClass}>
-            <ReaderSwitch value={reader} onChange={setReader} />
-            {mode !== "agents" && (
-              <Button
-                variant="outline"
-                size="sm"
-                aria-pressed={source}
-                className="aria-pressed:bg-muted"
-                onClick={() => setSource((s) => !s)}
-              >
-                <FileCodeIcon />
-                Markdown
-              </Button>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {changed && (
-        <p className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-          <Dot tone="warn" className="text-warn">
-            Not committed
-          </Dot>
-          <button type="button" onClick={commitNow} className={cn(linkClass, "font-normal")}>
-            Commit
-          </button>
-          <button type="button" onClick={discard} className={cn(linkClass, "font-normal")}>
-            Discard
-          </button>
-        </p>
-      )}
-
-      {c.replacedBy && (
-        <Alert className="mt-6">
-          <CircleAlertIcon />
-          <AlertTitle>Deprecated</AlertTitle>
-          <AlertDescription>
-            Use{" "}
-            <a
-              href={`#component-${c.replacedBy}`}
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              {components.find((x) => x.id === c.replacedBy)?.name}
-            </a>{" "}
-            instead. Agents are told the same thing.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <div className="mt-8">
-        {mode === "people" && (
-          <div className="flex items-start gap-16">
-            <div className="min-w-0 flex-1">
-              <ComponentPeople c={c} written={written} />
-            </div>
-            <PageRail
-              project="charged-ui"
-              current={`component-${c.id}`}
-              sections={outline(c)}
-              changed={changed}
-            >
-              <Asked c={c} />
-            </PageRail>
-          </div>
-        )}
-        {mode === "agents" && (
-          <div className="grid gap-3">
-            <p className="max-w-[68ch] text-sm text-muted-foreground">
-              What a coding agent receives when it asks for {c.name}, built from the same file as
-              this page.
-            </p>
-            <AgentPane
-              request={request}
-              lines={lines}
-              formats={["Markdown", "JSON"]}
-              format={format}
-              onFormat={setFormat}
-            />
-          </div>
-        )}
-        {mode === "split" && (
-          // Type on the left and the agent's copy updates on the right.
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.92fr)] gap-8">
-            <div className="min-w-0">
-              <ComponentPeople c={c} written={written} />
-            </div>
-            <div className="min-w-0">
-              <AgentPane
-                className="sticky top-16 max-h-[calc(100svh-5.5rem)]"
-                request={request}
-                lines={lines}
-                formats={["Markdown", "JSON"]}
-                format={format}
-                onFormat={setFormat}
-              />
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+    <WrittenPage
+      project="charged-ui"
+      route={`component-${id}`}
+      path={`docs/components/${id}.mdx`}
+      updated={text !== (SAMPLE_FILES[id] ?? "") ? "Just now" : c.updated}
+      title={schema.name}
+      description={summary}
+      onDescription={(next) => write(next, rest)}
+      front={front}
+      body={rest}
+      onBody={(next) => write(summary, next)}
+      markdown={text}
+      pages={pages}
+      mdx
+      changed={changed}
+      sections={sections}
+      notice={
+        <>
+          <MetaRow c={c} />
+          {c.replacedBy && (
+            <Alert className="mt-6">
+              <CircleAlertIcon />
+              <AlertTitle>Deprecated</AlertTitle>
+              <AlertDescription>
+                Use{" "}
+                <a
+                  href={`#component-${c.replacedBy}`}
+                  className="font-medium text-foreground underline underline-offset-4"
+                >
+                  {components.find((x) => x.id === c.replacedBy)?.name}
+                </a>{" "}
+                instead. Agents are told the same thing.
+              </AlertDescription>
+            </Alert>
+          )}
+        </>
+      }
+      frame={(written) => <ComponentPeople c={c} written={written} />}
+      agent={{
+        lines: format === "JSON" ? componentJSON(c, { resolved }) : componentLines(c, { resolved }),
+        note: `What a coding agent receives when it asks for ${c.name}, built from the same file as this page.`,
+        request: (
+          <>
+            <span className="text-muted-foreground">mcp</span> get_component{" "}
+            <span className="text-muted-foreground">{`{ "name": "${c.id}" }`}</span>
+          </>
+        ),
+        formats: ["Markdown", "JSON"],
+        format,
+        onFormat: setFormat,
+      }}
+    />
   );
 }
