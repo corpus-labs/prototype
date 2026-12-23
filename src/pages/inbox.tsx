@@ -192,7 +192,8 @@ function PageEnd({
   children: React.ReactNode;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border bg-card">
+    // Nothing here cuts off what's inside, since the editor's menus open past the edge.
+    <div className="rounded-xl border bg-card">
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b px-5 py-2 text-[13px] text-muted-foreground md:px-8">
         <code className="font-mono text-xs">{path}</code>
         {aside}
@@ -295,7 +296,10 @@ function Detail({
   // loads its text once, so it keeps what it was given and only the store sees each change.
   const suggested = draft?.text ?? `## ${item.title}\n\n`;
   const [first] = React.useState(() => answers.get()[item.id] ?? suggested);
-  const text = answers.use()[item.id] ?? suggested;
+  const written = answers.use()[item.id] ?? suggested;
+  // The words that went on the page, which stay up for a moment after they land.
+  const [added, setAdded] = React.useState<string | null>(null);
+  const text = added ?? written;
   const empty = !text.replace(/^#+ .*$/m, "").trim();
 
   // Held once the answer lands: from then on the end of the page is the answer itself.
@@ -305,6 +309,7 @@ function Detail({
 
   const add = () => {
     onLand();
+    setAdded(text);
     apply(item, place, text, draft?.commit ?? `Answer “${item.title}”`);
     setAnswer(item.id, null);
     const id = toast.add({
@@ -556,7 +561,9 @@ export function Inbox({ id }: { id: string | null }) {
   const selected = opened ?? (wide ? items[0] : undefined);
   const questions = items.filter((i) => i.kind === "question");
   const notes = items.filter((i) => i.kind === "note");
-  const asks = questions.reduce((n, q) => n + (q.asks ?? 0), 0);
+  // What's still waiting, so the count drops as soon as an answer lands.
+  const waiting = live.filter((i) => i.kind === "question");
+  const asks = waiting.reduce((n, q) => n + (q.asks ?? 0), 0);
   const showList = wide || !selected;
 
   const after = (item: InboxItem) => {
@@ -613,8 +620,8 @@ export function Inbox({ id }: { id: string | null }) {
           <header className="border-b px-4 pt-6 pb-5 md:px-6 lg:border-r lg:pt-16">
             <h1 className="text-[24px] leading-tight font-semibold tracking-[-0.02em]">Inbox</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-pretty text-muted-foreground">
-              {questions.length
-                ? `${questions.length} ${questions.length === 1 ? "question" : "questions"} nobody could answer, asked ${times(asks)} this week.`
+              {waiting.length
+                ? `${waiting.length} ${waiting.length === 1 ? "question" : "questions"} nobody could answer, asked ${times(asks)} this week.`
                 : notes.length
                   ? `${notes.length} ${notes.length === 1 ? "note" : "notes"} from AI tools to review.`
                   : "Every question this week is handled."}

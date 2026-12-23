@@ -94,11 +94,20 @@ export function useScrollSpy(ids: string[]) {
  * Goes to the section an address names. The page may still be loading its editor, so this
  * keeps looking for a moment before giving up.
  */
-export function SectionLanding({ section }: { section: string | null }) {
+export function SectionLanding({
+  section,
+  onMissing,
+}: {
+  section: string | null;
+  /** The page is there, and the section isn't. */
+  onMissing?: () => void;
+}) {
+  const missing = React.useRef(onMissing);
+  missing.current = onMissing;
   React.useEffect(() => {
     pinned.set(section);
     if (!section) return;
-    const until = Date.now() + 4000;
+    const until = Date.now() + 2500;
     let timer = 0;
     const look = () => {
       const el = sectionEl(section);
@@ -106,6 +115,7 @@ export function SectionLanding({ section }: { section: string | null }) {
         el.scrollIntoView({ block: "start" });
         glow(el);
       } else if (Date.now() < until) timer = window.setTimeout(look, 60);
+      else missing.current?.();
     };
     look();
     return () => window.clearTimeout(timer);

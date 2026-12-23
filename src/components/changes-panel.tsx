@@ -278,16 +278,16 @@ function PanelBody({ changes, first }: { changes: Change[]; first: string | null
                 />
               ))}
             </ul>
-            {files.length > 0 ? (
-              <CommitForm changes={files} />
-            ) : (
-              <p className="mt-3 text-[13px] text-pretty text-muted-foreground">
-                Kept in this browser. Corpus commits docs pages once it runs with your repository.
-              </p>
-            )}
+            {files.length > 0 && <CommitForm changes={files} />}
           </section>
         );
       })}
+      {changes.some((c) => !c.fileId) && (
+        <p className="mt-6 border-t pt-4 text-[13px] text-pretty text-muted-foreground">
+          Docs pages stay in this browser for now. Corpus commits them once it runs with your
+          repository.
+        </p>
+      )}
     </div>
   );
 }

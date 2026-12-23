@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/app-shell";
 import { SectionLanding } from "@/components/page-rail";
+import { toast } from "@/components/ui/toast";
 import { useDocsProjects } from "@/lib/pages";
 import { useAddress } from "@/lib/router";
 import { titleOf, useTitle } from "@/lib/title";
@@ -44,6 +45,15 @@ function pageOf(route: string) {
   return `${guidelineFiles.some((g) => g.id === id) ? "guide" : "component"}-${id}`;
 }
 
+/** A link can outlive the heading it was made for. The page is still the right one. */
+function sayMissing() {
+  if (!document.querySelector("[data-docs-editor]")) return;
+  toast.add({
+    title: "That section isn’t on this page",
+    description: "Its heading may have changed since the link was made.",
+  });
+}
+
 export default function App() {
   const address = useAddress();
   const route = pageOf(address.route);
@@ -57,7 +67,11 @@ export default function App() {
   return (
     <AppShell route={route}>
       <Page key={screen} route={route} />
-      <SectionLanding key={`${route}--${address.section}`} section={address.section} />
+      <SectionLanding
+        key={`${route}--${address.section}`}
+        section={address.section}
+        onMissing={sayMissing}
+      />
     </AppShell>
   );
 }
