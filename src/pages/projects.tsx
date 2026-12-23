@@ -3,8 +3,8 @@ import { PlusIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { PageHeader, Section, linkClass } from "@/components/common";
-import { PetalMap, Tally } from "@/components/petals";
+import { Dot, PageHeader, Section, linkClass } from "@/components/common";
+import { PetalMap } from "@/components/petals";
 import { useProjectMap } from "@/components/project-home";
 import { useInbox } from "@/lib/inbox";
 import { KIND_LABEL, useProjects, type ProjectSummary } from "@/lib/projects";
@@ -25,17 +25,7 @@ function ProjectColumn({ p }: { p: ProjectSummary }) {
   const facts: [string, React.ReactNode][] = [
     ["Pages", pages],
     ["Asked this week", p.requests.toLocaleString()],
-    [
-      "No answer yet",
-      p.open ? (
-        <span className="flex items-center gap-2.5">
-          <Tally count={p.open} answered={false} />
-          {p.open}
-        </span>
-      ) : (
-        "None"
-      ),
-    ],
+    ["No answer yet", p.open ? <Dot tone="bad">{p.open}</Dot> : "None"],
   ];
   return (
     <li className="grid grid-cols-[minmax(0,1fr)] gap-x-10 border-t py-8 @md:grid-cols-[10.5rem_minmax(0,1fr)] @4xl:row-span-3 @4xl:grid-cols-[minmax(0,1fr)] @4xl:grid-rows-subgrid @4xl:gap-y-0 @4xl:border-l @4xl:px-8">
@@ -143,16 +133,18 @@ export function Projects() {
               <li key={q.id}>
                 <a
                   href={`#inbox-${q.id}`}
-                  className="group grid items-center gap-x-8 gap-y-2.5 py-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:grid-cols-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_12rem_10rem]"
+                  className="group flex items-baseline gap-x-4 py-3.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
                 >
-                  <span className="text-[17px] leading-snug font-medium text-pretty underline-offset-4 group-hover:underline">
+                  <span className="w-16 shrink-0 text-sm text-muted-foreground tabular">
+                    <span className="text-[17px] font-semibold tracking-[-0.02em] text-foreground">
+                      {q.asks}
+                    </span>{" "}
+                    asks
+                  </span>
+                  <span className="min-w-0 flex-1 text-[15px] leading-snug font-medium text-pretty underline-offset-4 group-hover:underline">
                     {q.title}
                   </span>
-                  <span className="flex items-center gap-3 text-sm text-muted-foreground tabular lg:justify-between">
-                    <Tally count={q.asks ?? 0} answered={false} className="text-foreground" />
-                    {q.asks} asks
-                  </span>
-                  <span className="text-sm text-muted-foreground max-lg:hidden lg:text-right">
+                  <span className="shrink-0 text-sm text-muted-foreground max-sm:hidden">
                     {q.project}
                   </span>
                 </a>

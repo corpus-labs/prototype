@@ -7,7 +7,6 @@ import { FileTextIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { Dot, linkClass } from "@/components/common";
-import { Petal } from "@/components/petals";
 import { plugins } from "@/data/plugins";
 import { cn } from "@/lib/utils";
 import { ToolLogo, type ToolId } from "@/components/tool-logo";
@@ -87,10 +86,9 @@ export function PluginsSettings() {
                 <span className="block text-sm text-muted-foreground">{p.covers}</span>
               </span>
               {p.installed ? (
-                <span className="flex shrink-0 items-center gap-2 text-sm text-muted-foreground">
-                  <Petal state="full" className="h-[15px] text-foreground" />
+                <Dot tone="good" className="shrink-0 text-sm text-muted-foreground tabular">
                   {p.people} people
-                </span>
+                </Dot>
               ) : (
                 <Button size="sm" variant="outline" className="shrink-0" onClick={installLater}>
                   Install

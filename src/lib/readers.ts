@@ -32,3 +32,9 @@ export function readersOf(project: ProjectId): ProjectReader[] {
     ];
   return [...tools, { id: "site", name: "Handbook site", how: docs.site }];
 }
+
+/** "Claude, Codex, and Cursor", the way the names read in a sentence. */
+export function listNames(names: string[]) {
+  if (names.length < 3) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}

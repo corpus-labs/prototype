@@ -2,8 +2,9 @@
 // project, who reads it and whether they have the latest words, and what links here.
 // See docs/decisions/proposed-petals.md.
 import * as React from "react";
+import { GlobeIcon } from "lucide-react";
 
-import { Petal, PetalMap } from "@/components/petals";
+import { PetalMap } from "@/components/petals";
 import { useProjectMap } from "@/components/project-home";
 import { ToolLogo } from "@/components/tool-logo";
 import { parseMdx, slug } from "@/lib/mdx-lite";
@@ -137,10 +138,7 @@ export function SectionList({ sections }: { sections: [string, string][] }) {
   );
 }
 
-/**
- * Who gets this page. A filled petal has the words as they are now; an outline still has the
- * last ones, because an edit hasn't been committed. They fill in turn when it is.
- */
+/** Who gets this page, and whether they have the words as they are now. */
 function ReadBy({
   project,
   changed,
@@ -154,11 +152,16 @@ function ReadBy({
   return (
     <RailPart title="Read by">
       <ul className="grid gap-2 text-sm">
-        {readers.map((r, i) => (
+        {readers.map((r) => (
           <li key={r.id} className="flex items-center gap-2.5">
-            <Petal state={changed ? "none" : "full"} delay={i * 110} className="h-[15px]" />
+            <span className="grid size-4 shrink-0 place-items-center text-muted-foreground">
+              {r.tool ? (
+                <ToolLogo id={r.tool} className="size-3.5" />
+              ) : (
+                <GlobeIcon className="size-3.5" />
+              )}
+            </span>
             <span className="min-w-0 truncate">{r.name}</span>
-            {r.tool && <ToolLogo id={r.tool} className="ml-auto size-3.5 text-muted-foreground" />}
           </li>
         ))}
       </ul>

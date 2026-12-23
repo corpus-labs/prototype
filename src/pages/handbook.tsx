@@ -2,7 +2,7 @@
 // docs/decisions/proposed-projects-and-docs.md, proposed-docs-editor.md,
 // and 0001-knowledge-notebook.md.
 import * as React from "react";
-import { FileCodeIcon, GlobeIcon, PlusIcon } from "lucide-react";
+import { CircleHelpIcon, FileCodeIcon, FileTextIcon, GlobeIcon, PlusIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,7 +21,7 @@ import {
   useEffectiveReader,
 } from "@/components/common";
 import { PageRail, RailPart, headingsOf } from "@/components/page-rail";
-import { Petal, useLit } from "@/components/petals";
+import { useLit } from "@/components/petals";
 import { HomeHeader, useProjectMap } from "@/components/project-home";
 import type { DocPage, DocsProject } from "@/data/workspace";
 import { guideLines, type Line } from "@/lib/agent-format";
@@ -167,10 +167,9 @@ export function DocsOverview({ project }: { project: DocsProject }) {
                           </span>
                           <span className="shrink-0 text-sm text-muted-foreground">
                             {source === id ? (
-                              <span className="flex items-center gap-1.5 text-foreground">
-                                <Petal state="full" className="h-3.5" />
+                              <Dot tone="good" className="text-foreground">
                                 Answered from here
-                              </span>
+                              </Dot>
                             ) : drafts[p.id] ? (
                               <Dot tone="warn">Edited</Dot>
                             ) : (
@@ -534,7 +533,7 @@ function SupportBot({
                 <>
                   <p className="mt-3 text-[15px] leading-relaxed text-pretty">{asked.reply.text}</p>
                   <p className="mt-5 flex items-start gap-2.5 text-sm">
-                    <Petal state="full" className="mt-0.5 h-4" />
+                    <FileTextIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 text-muted-foreground">
                       From{" "}
                       <a
@@ -554,7 +553,7 @@ function SupportBot({
                     I don’t know. I’ve passed your question to a person, who will write back.
                   </p>
                   <p className="mt-5 flex items-start gap-2.5 text-sm">
-                    <Petal state="none" className="mt-0.5 h-4 text-bad" />
+                    <CircleHelpIcon className="mt-0.5 size-4 shrink-0 text-bad" />
                     <span className="min-w-0 text-pretty text-muted-foreground">
                       <span className="text-bad">No page answers this.</span>{" "}
                       {waiting ? (

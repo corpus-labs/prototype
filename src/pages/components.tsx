@@ -53,7 +53,7 @@ import {
   useViewMode,
 } from "@/components/common";
 import { PageRail, RailPart, headingsOf } from "@/components/page-rail";
-import { PageMark, Petal } from "@/components/petals";
+import { PageMark } from "@/components/petals";
 import { components, questions, tokens, type ComponentDoc } from "@/data/workspace";
 import { componentJSON, componentLines, includeSnippet } from "@/lib/agent-format";
 import { PAGE_PARTS, partsOf, useComponentDocs, withWritten } from "@/lib/component-docs";
@@ -776,21 +776,18 @@ function Asked({ c }: { c: ComponentDoc }) {
           {asked.map((q) => {
             const open = q.status === "gap" && !resolved.includes(q.id);
             return (
-              <li key={q.id} className="flex gap-2.5 text-sm leading-snug">
-                <Petal state={open ? "none" : "full"} className="mt-0.5 h-[15px]" />
-                <span className="min-w-0">
-                  <span className="block text-pretty">{q.text}</span>
-                  <span className="mt-1 block text-[13px] text-muted-foreground tabular">
-                    {q.count} times{" "}
-                    {open && (
-                      <a
-                        href={`#inbox-${q.id}`}
-                        className={cn(linkClass, "ml-1 font-normal text-foreground")}
-                      >
-                        Answer it
-                      </a>
-                    )}
-                  </span>
+              <li key={q.id} className="text-sm leading-snug">
+                <span className="block text-pretty">{q.text}</span>
+                <span className="mt-1 flex items-baseline gap-3 text-[13px] text-muted-foreground tabular">
+                  <Dot tone={open ? "bad" : "good"}>{q.count} times</Dot>
+                  {open && (
+                    <a
+                      href={`#inbox-${q.id}`}
+                      className={cn(linkClass, "font-normal text-foreground")}
+                    >
+                      Answer it
+                    </a>
+                  )}
                 </span>
               </li>
             );

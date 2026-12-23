@@ -28,7 +28,7 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { CorpusMark } from "@/components/corpus-logo";
-import { KindMark, Petal } from "@/components/petals";
+import { KindMark } from "@/components/petals";
 import {
   components,
   docsProjects,
@@ -127,7 +127,7 @@ function pathTo(nodes: TreeNode[], key: string): string[] | null {
 
 /**
  * One row. Projects carry their mark, and everything inside one hangs off a single rule
- * under it. The page you're on is the petal on that rule.
+ * under it.
  */
 function TreeRow({
   node,
@@ -169,15 +169,6 @@ function TreeRow({
           active && "bg-sidebar-accent font-medium text-sidebar-foreground hover:bg-sidebar-accent",
         )}
       >
-        {active && !project && (
-          <span
-            aria-hidden
-            className="absolute top-1/2 grid -translate-x-1/2 -translate-y-1/2 place-items-center bg-sidebar py-0.5"
-            style={{ left: -8.5 - (depth - 1) * 12 }}
-          >
-            <Petal state="full" className="h-4" />
-          </span>
-        )}
         {node.route ? (
           <a
             href={`#${node.route}`}

@@ -17,13 +17,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { Dot, linkClass } from "@/components/common";
 import { CorpusMark } from "@/components/corpus-logo";
-import { Petal, Tally } from "@/components/petals";
 import { ToolLogo, type ToolId } from "@/components/tool-logo";
 import { docsProjects, helpCenter } from "@/data/workspace";
 import { getDraft, setDraft } from "@/lib/docs-drafts";
 import { markDone, useInbox, type InboxItem, type InboxTarget } from "@/lib/inbox";
 import { useProjects } from "@/lib/projects";
-import { readersOf } from "@/lib/readers";
+import { listNames, readersOf } from "@/lib/readers";
 import { navigate } from "@/lib/router";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -72,38 +71,40 @@ function Row({
           aria-current={selected ? "true" : undefined}
           className={cn(
             // The open row leaves out the rule on its right, so it runs into the item beside it.
-            "block border-b px-4 py-4 outline-none hover:bg-background/60 focus-visible:bg-background md:px-6 lg:border-r",
+            "flex gap-3 border-b px-4 py-4 outline-none hover:bg-background/60 focus-visible:bg-background md:px-6 lg:border-r",
             selected && "bg-background hover:bg-background lg:border-r-background",
           )}
         >
-          <p className="text-[15px] leading-snug font-medium text-pretty">{item.title}</p>
-          {item.asks ? (
-            <p className="mt-3 flex items-center justify-between gap-4">
-              <Tally
-                count={item.asks}
-                answered={landed}
-                className={selected ? "text-foreground" : "text-foreground/55"}
-              />
-              <span className="text-[13px] text-muted-foreground tabular">{item.asks} asks</span>
-            </p>
-          ) : (
-            <p className="mt-2.5 flex items-center gap-2 text-[13px] text-muted-foreground">
-              {tool && <ToolLogo id={tool} className="size-3.5 text-foreground/70" />}
-              {item.from}
-            </p>
-          )}
-          <p className="mt-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-[13px] text-muted-foreground">
-            <span>{item.project}</span>
-            {landed ? (
-              <Dot tone="good">Added</Dot>
-            ) : item.kind === "note" ? (
-              <Dot tone="warn">Waiting for review</Dot>
-            ) : item.draft ? (
-              <Dot tone="good">Draft ready</Dot>
+          {/* How often it was asked leads the row, so the list reads in order of need. */}
+          <span className="w-8 shrink-0">
+            {item.asks ? (
+              <>
+                <span className="block text-[17px] leading-5 font-semibold tracking-[-0.02em] tabular">
+                  {item.asks}
+                </span>
+                <span className="block text-xs text-muted-foreground">asks</span>
+              </>
             ) : (
-              <Dot tone="off">Needs a person</Dot>
+              tool && <ToolLogo id={tool} className="mt-px size-[18px]" />
             )}
-          </p>
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] leading-5 font-medium text-pretty">
+              {item.title}
+            </span>
+            <span className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 text-[13px] text-muted-foreground">
+              <span>{item.asks ? item.project : item.from}</span>
+              {landed ? (
+                <Dot tone="good">Added</Dot>
+              ) : item.kind === "note" ? (
+                <Dot tone="warn">To review</Dot>
+              ) : item.draft ? (
+                <Dot tone="good">Draft ready</Dot>
+              ) : (
+                <Dot tone="off">Needs a person</Dot>
+              )}
+            </span>
+          </span>
         </a>
       </div>
     </li>
@@ -200,9 +201,8 @@ function PageEnd({
 }
 
 /**
- * Who reads the page, each with a petal that fills once the new words reach it. A component's
- * file is committed right away. A docs page isn't until Phase 5, so its petals stay empty,
- * here and on the page itself.
+ * Who gets the page, and whether they have the new words yet. A component's file is committed
+ * right away. A docs page isn't until Phase 5, so its readers still have the last version.
  */
 function Readers({
   item,
@@ -215,35 +215,27 @@ function Readers({
 }) {
   const project = useProjects().find((p) => p.name === item.project);
   if (!project) return null;
-  if (landed && !committed)
-    return (
-      <p className="animate-in text-[13px] text-muted-foreground duration-300 fade-in">
-        Readers get it when the page is committed.
-      </p>
-    );
+  const readers = readersOf(project.id);
+  const names = listNames(readers.map((r) => r.name));
   return (
-    <ul
-      aria-label="Who reads this page"
-      className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px]"
-    >
-      {readersOf(project.id).map((r, i) => (
-        <li
-          key={r.id}
-          className={cn(
-            "flex items-center gap-1.5 transition-colors duration-300",
-            landed ? "text-foreground" : "text-muted-foreground",
-          )}
-          style={{ transitionDelay: landed ? `${450 + i * 150}ms` : "0ms" }}
-        >
-          <Petal
-            state={landed ? "full" : "none"}
-            delay={450 + i * 150}
-            className="h-3.5 text-foreground"
-          />
-          {r.name}
-        </li>
-      ))}
-    </ul>
+    <p className="flex items-center gap-2.5 text-[13px] text-muted-foreground" aria-live="polite">
+      {landed ? (
+        committed ? (
+          <Dot tone="good" className="text-foreground">
+            {names} have it now
+          </Dot>
+        ) : (
+          "Readers get it when the page is committed."
+        )
+      ) : (
+        <>
+          <span className="flex shrink-0 items-center gap-1.5 text-foreground/70">
+            {readers.map((r) => r.tool && <ToolLogo key={r.id} id={r.tool} className="size-3.5" />)}
+          </span>
+          Read by {names}
+        </>
+      )}
+    </p>
   );
 }
 
@@ -355,14 +347,11 @@ function Detail({
         {item.title}
       </h1>
       {item.asks ? (
-        <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Tally count={item.asks} answered={landed} className="h-[18px]" />
-          <p className="text-[15px] text-muted-foreground" aria-live="polite">
-            {landed
-              ? `Asked ${item.asks} times. The next one gets an answer.`
-              : `Asked ${item.asks} times this week. No page answered it.`}
-          </p>
-        </div>
+        <p className="mt-3 text-[15px] text-muted-foreground" aria-live="polite">
+          {landed
+            ? `Asked ${item.asks} times. The next one gets an answer.`
+            : `Asked ${item.asks} times this week. No page answered it.`}
+        </p>
       ) : (
         <p className="mt-3 max-w-[60ch] text-[15px] text-pretty text-muted-foreground">
           {item.from}. Readers and agents see it only after you approve it.
@@ -497,8 +486,8 @@ export function InboxNotice({ project, className }: { project: string; className
         className,
       )}
     >
-      <span className="flex min-w-0 items-center gap-3 text-[15px]">
-        <Tally count={items.length} answered={false} className="h-4" />
+      <span className="flex min-w-0 items-baseline gap-2.5 text-[15px]">
+        <span className="size-1.5 shrink-0 self-center rounded-full bg-bad" />
         <span className="text-pretty">
           <span className="font-medium">{parts.join(" and ")}</span>, waiting in the inbox
         </span>
@@ -510,7 +499,6 @@ export function InboxNotice({ project, className }: { project: string; className
   );
 }
 
-/** The mark whole: every petal filled, nothing left as an outline. */
 function NothingWaiting() {
   return (
     <div className="text-center">
@@ -524,13 +512,13 @@ function NothingWaiting() {
 }
 
 /** How long an added answer stays up before the next item: long enough to see it arrive. */
-const LAND_MS = 1600;
+const LAND_MS = 1100;
 const LEAVE_MS = 300;
 
 export function Inbox({ id }: { id: string | null }) {
   const live = useInbox();
   const wide = useIsWide();
-  // An answer that was just added keeps its place until its petals have filled.
+  // An answer that was just added keeps its place until the reader has seen it land.
   const [landing, setLanding] = React.useState<{
     item: InboxItem;
     at: number;

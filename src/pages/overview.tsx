@@ -1,13 +1,13 @@
 // Exploration: a project's home is a page, not a dashboard. What it is, what's waiting on a
 // person, and an index of what's in it. The weekly numbers live in Settings, under Agents and
 // MCP, and the questions in the inbox. See docs/decisions/proposed-library-and-inbox.md.
-import { CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { ComponentThumb, CuiScope } from "@/components/charged-ui";
 import { Dot, Section, StatusLabel, copyText, linkClass } from "@/components/common";
-import { Petal, useLit } from "@/components/petals";
+import { useLit } from "@/components/petals";
 import { HomeHeader, useProjectMap } from "@/components/project-home";
 import { components, guidelineFiles, tokens, workspace } from "@/data/workspace";
 import { navigate } from "@/lib/router";
@@ -58,22 +58,16 @@ function Coverage({ rows }: { rows: ReturnType<typeof useCoverage> }) {
                 </th>
                 {has.map((ok, i) => (
                   <td key={PAGE_PARTS[i]} className="py-2.5">
-                    {/* The same signs as everywhere else: filled is there, an outline isn't yet. */}
-                    <span
-                      className={cn(
-                        "flex items-center gap-2.5",
-                        ok
-                          ? "text-foreground/80"
-                          : retired
-                            ? "text-muted-foreground/60"
-                            : "text-warn",
-                      )}
-                    >
-                      <Petal state={ok ? "full" : "none"} className="h-[15px]" />
-                      <span className={cn(ok && "sr-only")}>
-                        {ok ? "Written" : retired ? "None" : "Missing"}
+                    {ok ? (
+                      <>
+                        <CheckIcon className="size-4 text-foreground/60" />
+                        <span className="sr-only">Written</span>
+                      </>
+                    ) : (
+                      <span className={retired ? "text-muted-foreground/60" : "text-warn"}>
+                        {retired ? "None" : "Missing"}
                       </span>
-                    </span>
+                    )}
                   </td>
                 ))}
               </tr>

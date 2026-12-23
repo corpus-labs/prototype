@@ -1,8 +1,7 @@
-// The Corpus mark's geometry, used as the app's own signs. The mark is one circle laid over
-// four that touch, and each petal is what the middle circle shares with one of them. Here one
-// petal is one thing: a page, a question somebody asked, or a reader. Filled means it's there:
-// the page exists, the question got an answer, the reader has the latest words. An outline
-// means it isn't yet. See docs/decisions/proposed-petals.md.
+// The Corpus mark's geometry, used to draw a project. The mark is one circle laid over four
+// that touch, and each petal is what the middle circle shares with one of them. A petal is a
+// page: filled means it's there, and an outline is a question no page answers yet. Counts and
+// states are plain numbers and dots elsewhere. See docs/decisions/proposed-petals.md.
 import * as React from "react";
 
 import type { ProjectKind } from "@/data/workspace";
@@ -62,78 +61,6 @@ export function PageMark({ has, className }: { has: boolean[]; className?: strin
           strokeWidth="1"
           vectorEffect="non-scaling-stroke"
         />
-      ))}
-    </svg>
-  );
-}
-
-/** An upright petal: two arcs meeting at the top and bottom, in the mark's proportions. */
-const LENS = "M5 1A12 12 0 0 1 5 17.97A12 12 0 0 1 5 1Z";
-
-export type PetalState = "full" | "half" | "none";
-
-/** One petal: filled for there, half for partly, an outline for not yet. */
-export function Petal({
-  state,
-  className,
-  delay = 0,
-}: {
-  state: PetalState;
-  className?: string;
-  /** Milliseconds before it fills, so a row of petals can fill one after another. */
-  delay?: number;
-}) {
-  return (
-    <svg viewBox="0 0 10 19" className={cn("h-4 w-auto shrink-0", className)} aria-hidden>
-      <path d={LENS} fill="none" stroke="currentColor" strokeWidth="1.2" />
-      {state === "half" ? (
-        <path d="M5 1A12 12 0 0 0 5 17.97Z" fill="currentColor" />
-      ) : (
-        <path
-          d={LENS}
-          fill="currentColor"
-          className={cn("petal-fill", state === "none" && "opacity-0")}
-          style={{ transitionDelay: `${state === "none" ? 0 : delay}ms` }}
-        />
-      )}
-    </svg>
-  );
-}
-
-/** Tallies past this many petals stop growing. The number beside them still says how many. */
-const MOST = 40;
-
-/**
- * How often something was asked, as a tally: one petal each time, in fives so it can be
- * counted. Outlines are askers who got no answer. They fill one by one when it gets one.
- */
-export function Tally({
-  count,
-  answered,
-  className,
-}: {
-  count: number;
-  answered: boolean;
-  className?: string;
-}) {
-  const n = Math.min(count, MOST);
-  const x = (i: number) => i * 11 + Math.floor(i / 5) * 7;
-  return (
-    <svg
-      viewBox={`0 0 ${x(n - 1) + 8} 19`}
-      className={cn("h-3.5 w-auto shrink-0", className)}
-      aria-hidden
-    >
-      {Array.from({ length: n }, (_, i) => (
-        <g key={i} transform={`translate(${x(i) - 1} 0)`}>
-          <path d={LENS} fill="none" stroke="currentColor" strokeWidth="1.2" />
-          <path
-            d={LENS}
-            fill="currentColor"
-            className={cn("petal-fill", !answered && "opacity-0")}
-            style={{ transitionDelay: answered ? `${i * 38}ms` : "0ms" }}
-          />
-        </g>
       ))}
     </svg>
   );
