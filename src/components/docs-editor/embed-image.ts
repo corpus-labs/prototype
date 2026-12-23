@@ -45,6 +45,23 @@ function readAsDataUrl(file: File): Promise<string> {
   });
 }
 
+/** What cameras, phones, and screenshots call every picture. */
+const SAYS_NOTHING = new Set(
+  "image img photo picture pic scan screen shot screenshot cleanshot pasted untitled copy at am pm dsc dscn pxl".split(
+    " ",
+  ),
+);
+
+/** A picture's name as the start of its description, when somebody named it. */
+export function describeFile(name: string) {
+  const words = name
+    .replace(/\.[a-z0-9]+$/i, "")
+    .replace(/[\s_-]+/g, " ")
+    .trim();
+  const said = words.match(/\p{L}{2,}/gu)?.some((w) => !SAYS_NOTHING.has(w.toLowerCase()));
+  return said ? words : "";
+}
+
 /** Embeds every image in a list, refusing anything that stays too large. */
 export async function embedImages(files: File[]): Promise<{ src: string; alt: string }[]> {
   const images = files.filter((f) => f.type.startsWith("image/"));
@@ -65,7 +82,7 @@ export async function embedImages(files: File[]): Promise<{ src: string; alt: st
       });
       continue;
     }
-    embedded.push({ src, alt: file.name.replace(/\.[a-z0-9]+$/i, "") });
+    embedded.push({ src, alt: describeFile(file.name) });
   }
   return embedded;
 }

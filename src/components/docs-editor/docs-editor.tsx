@@ -7,7 +7,6 @@ import { createPortal } from "react-dom";
 import { editorViewCtx, editorViewOptionsCtx, parserCtx, type Editor } from "@milkdown/core";
 import type { Ctx } from "@milkdown/ctx";
 import { redoCommand, undoCommand } from "@milkdown/plugin-history";
-import { uploadConfig } from "@milkdown/plugin-upload";
 import {
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
@@ -65,6 +64,7 @@ import { LinkForm, Menu, ranked, type LinkTarget, type MenuItem } from "./menus"
 import { MDX_ITEMS, MdxCard, mdxView } from "./mdx-blocks";
 import { createDocsEditor, readMarkdown } from "./milkdown";
 import { DropCaret, dropPage } from "./page-drop";
+import { addPicture, catchFiles, closeLine, openLine, pastedPictures } from "./pictures";
 import { cellAround, newTable, type CellSpot } from "./table-ops";
 import { TableTools } from "./table-tools";
 import { SelectionBar, type Mark, type Marks } from "./toolbar";
@@ -244,10 +244,19 @@ export function DocsEditor({
   const dismissed = React.useRef<number | null>(null);
   /** Where the plus button typed a slash, so an abandoned menu can take it back. */
   const autoSlash = React.useRef<number | null>(null);
+  /** A pasted or dropped picture is being read, and the line it goes on says so. */
+  const reading = React.useRef(false);
   /** The mouse is still choosing text, so the bar waits. */
   const selecting = React.useRef(false);
   const sync = React.useRef<(view: EditorView) => void>(() => {});
   const linkNow = React.useRef(() => {});
+  const takePictures = React.useRef<
+    (
+      view: EditorView,
+      pictures: { files: File[]; alt?: string },
+      drop?: { x: number; y: number },
+    ) => Promise<void>
+  >(async () => {});
 
   const run = React.useCallback((fn: (ctx: Ctx) => unknown) => editor.current?.action(fn), []);
 
@@ -480,7 +489,10 @@ export function DocsEditor({
         ...(mdx && { html: mdxView(widgets) }),
       },
       plugins: [
-        editingAids(() => latest.current.placeholder),
+        editingAids(
+          () => latest.current.placeholder,
+          () => (reading.current ? "Adding the picture" : null),
+        ),
         typedLinks(() => latest.current),
         markedBlock,
         $prose(
@@ -527,14 +539,17 @@ export function DocsEditor({
             });
           },
           handleTextInput: (v, from, to, text) => handleTyping(v, from, to, text, mdx),
-          handlePaste: (v, event) =>
-            handleAddress(
-              v,
-              event.clipboardData?.getData("text/plain") ?? "",
-              latest.current.pagePath,
-              latest.current.pages,
-            ),
+          handlePaste: (v, { clipboardData }) => {
+            const { pagePath: path, pages: all } = latest.current;
+            const pictures = pastedPictures(clipboardData);
+            if (!pictures)
+              return handleAddress(v, clipboardData?.getData("text/plain") ?? "", path, all);
+            void takePictures.current(v, pictures);
+            return true;
+          },
+          // Files are the page's to catch, since they can also land beside the text.
           handleDrop: (v, event) =>
+            !!event.dataTransfer?.files.length ||
             dropPage(v, event, latest.current.pagePath, latest.current.pages),
           handleClick: (v, _pos, event) => {
             const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
@@ -542,17 +557,6 @@ export function DocsEditor({
             if (!v.state.selection.empty) return false;
             const { pagePath: path, pages: all } = latest.current;
             return openLink(readLink(anchor.getAttribute("href") ?? "", path, all));
-          },
-        }));
-        // Pasted and dropped images embed as downscaled data URLs until Phase 5
-        // writes them to the repository.
-        ctx.update(uploadConfig.key, (prev) => ({
-          ...prev,
-          uploader: async (files, schema) => {
-            const embedded = await embedImages([...files]);
-            return embedded
-              .map((image) => schema.nodes.image.createAndFill(image))
-              .filter((node): node is NonNullable<typeof node> => node !== null);
           },
         }));
       },
@@ -646,22 +650,30 @@ export function DocsEditor({
     view?.focus();
   };
 
-  const addPicture = (picture: Picture) => {
-    setPicking(null);
-    if (!view) return;
-    const { nodes } = view.state.schema;
-    const image = nodes.image.create(picture);
-    insertBlock(view, nodes.paragraph.create(null, image));
-    // Selected, so its card opens and it can be described while it's on the writer's mind.
-    let at: number | null = null;
-    view.state.doc.descendants((node, pos) => {
-      if (node === image) at = pos;
-    });
-    view.focus();
+  const showPicture = (v: EditorView, picture: Picture) => {
+    const at = addPicture(v, picture);
+    v.focus();
     if (at === null) return;
-    view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at)));
+    // Selected, so its card opens and it can be described while it's on the writer's mind.
+    v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, at)));
     setAdded(at);
   };
+  takePictures.current = async (v, { files, alt }, drop) => {
+    reading.current = true;
+    openLine(v, drop);
+    const pictures = await embedImages(files);
+    reading.current = false;
+    if (v.isDestroyed) return;
+    if (!pictures.length) closeLine(v);
+    for (const picture of pictures) showPicture(v, { ...picture, alt: alt || picture.alt });
+  };
+  React.useEffect(
+    () =>
+      view
+        ? catchFiles(view, (files, at) => void takePictures.current(view, { files }, at))
+        : undefined,
+    [view],
+  );
 
   /** With words selected, they get a link. Otherwise it's a link to a page, at the cursor. */
   const startLink = () => {
@@ -776,7 +788,10 @@ export function DocsEditor({
           {picking && (
             <div {...float(picking)}>
               <ImagePicker
-                onPick={addPicture}
+                onPick={(picture) => {
+                  setPicking(null);
+                  showPicture(view, picture);
+                }}
                 onClose={(back) => {
                   setPicking(null);
                   if (back) view.focus();

@@ -20,7 +20,8 @@ function lineHint({ selection }: EditorState) {
   return node.type.name === "blockquote" ? "Quote" : "";
 }
 
-export function editingAids(blank: () => string) {
+/** `blank` is what an empty page says, and `line` what the empty line with the cursor does. */
+export function editingAids(blank: () => string, line: () => string | null) {
   return $prose(
     () =>
       new Plugin({
@@ -53,9 +54,9 @@ export function editingAids(blank: () => string) {
               return !node.isTextblock;
             });
             const { $from } = selection;
-            const line = $from.parent;
-            if (!empty && selection.empty && line.type.name === "paragraph" && !line.content.size)
-              hint($from.before(), line.nodeSize, lineHint(state));
+            const here = $from.parent;
+            if (!empty && selection.empty && here.type.name === "paragraph" && !here.content.size)
+              hint($from.before(), here.nodeSize, line() ?? lineHint(state));
             return DecorationSet.create(doc, out);
           },
           handleDOMEvents: {

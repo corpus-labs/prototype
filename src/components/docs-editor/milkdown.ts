@@ -12,7 +12,6 @@ import type { Ctx, MilkdownPlugin } from "@milkdown/ctx";
 import { clipboard } from "@milkdown/plugin-clipboard";
 import { cursor, dropIndicatorConfig } from "@milkdown/plugin-cursor";
 import { history } from "@milkdown/plugin-history";
-import { upload } from "@milkdown/plugin-upload";
 import {
   commonmark,
   headingSchema,
@@ -183,7 +182,6 @@ export function createDocsEditor({
     .use(clipboard)
     .use(cursor)
     .use(codeColors)
-    .use(upload)
     .use(plugins)
     .create();
 }

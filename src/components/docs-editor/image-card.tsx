@@ -79,6 +79,8 @@ export function ImageCard({
       <input
         autoFocus={fresh}
         value={alt}
+        // A new image can start with its file's name, which typing replaces.
+        onFocus={(e) => fresh && e.currentTarget.select()}
         onChange={(e) => setAlt(e.target.value)}
         onBlur={save}
         onKeyDown={(e) => {
