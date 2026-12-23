@@ -1,81 +1,222 @@
-// The card that appears when the pointer rests on a link: where it points,
-// and Copy, Edit, and Open. The editor tracks the hover and positions the
-// card's float; this file draws it.
+// The card on a link the pointer rests on: the page it goes to, by its name and what it's
+// about, or the address of another site. Clicking the link opens it, as it does in Notion.
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { getMarkRange } from "@milkdown/prose";
+import { TextSelection } from "@milkdown/prose/state";
+import type { EditorView } from "@milkdown/prose/view";
 
+import { copyText } from "@/components/common";
+import { resolveLink } from "@core/markdown/links";
 import { cn } from "@/lib/utils";
 
-import { CheckIcon, CopyIcon, OpenIcon } from "./icons";
+import { CheckIcon, CopyIcon, OpenIcon, UnlinkIcon } from "./icons";
+import type { LinkTarget } from "./menus";
 
-export type LinkCardInfo = {
-  href: string;
-  /** Position relative to the editor's host. */
-  top: number;
-  left: number;
-};
+export type LinkInfo =
+  | { kind: "page"; page: LinkTarget }
+  | { kind: "missing"; path: string }
+  | { kind: "site"; url: URL }
+  | { kind: "other" };
 
-/** The card itself, rendered into the float the editor positions. */
+/** What a link in a page points at. */
+export function readLink(href: string, pagePath: string, pages: LinkTarget[]): LinkInfo {
+  if (/^https?:\/\//i.test(href)) {
+    try {
+      return { kind: "site", url: new URL(href) };
+    } catch {
+      return { kind: "other" };
+    }
+  }
+  const path = resolveLink(pagePath, href);
+  if (!path) return { kind: "other" };
+  const page = pages.find((p) => p.path === path);
+  return page ? { kind: "page", page } : { kind: "missing", path };
+}
+
 export function LinkCard({
-  into,
-  info,
+  view,
+  host,
+  pagePath,
+  pages,
+  quiet,
+  onOpen,
   onEdit,
 }: {
-  into: HTMLElement;
-  info: LinkCardInfo | null;
+  view: EditorView;
+  host: HTMLElement;
+  pagePath: string;
+  pages: LinkTarget[];
+  /** Another menu is open, so stay out of its way. */
+  quiet: boolean;
+  onOpen: (info: LinkInfo) => void;
+  /** The link's text is selected now, so the form can open on it. */
   onEdit: () => void;
 }) {
+  const [at, setAt] = React.useState<{
+    anchor: HTMLAnchorElement;
+    href: string;
+    top: number;
+    left: number;
+    above: boolean;
+  } | null>(null);
   const [copied, setCopied] = React.useState(false);
-  // Hooks stay above the early return; the card appears and disappears with
-  // the pointer.
-  React.useEffect(() => {
-    if (!info) setCopied(false);
-  }, [info]);
-  if (!info) return null;
+  const card = React.useRef<HTMLDivElement>(null);
+  const still = React.useRef(quiet);
+  still.current = quiet;
 
-  const external = /^https?:\/\//.test(info.href);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(info.href);
-      setCopied(true);
-    } catch {
-      setCopied(false);
-    }
+  React.useEffect(() => {
+    let show = 0;
+    let hide = 0;
+    let over: Element | null = null;
+    const enter = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target && card.current?.contains(target)) return window.clearTimeout(hide);
+      const anchor = target?.closest<HTMLAnchorElement>("a[href]") ?? null;
+      if (anchor === over) return;
+      over = anchor;
+      window.clearTimeout(show);
+      window.clearTimeout(hide);
+      if (!anchor || !view.dom.contains(anchor)) {
+        hide = window.setTimeout(() => setAt(null), 160);
+        return;
+      }
+      show = window.setTimeout(() => {
+        if (still.current || !anchor.isConnected) return;
+        const box = host.getBoundingClientRect();
+        // A link can wrap over two lines, and the card belongs under the first.
+        const rect = anchor.getClientRects()[0];
+        const above = rect.bottom + 190 > window.innerHeight;
+        setCopied(false);
+        setAt({
+          anchor,
+          href: anchor.getAttribute("href") ?? "",
+          top: (above ? rect.top : rect.bottom) - box.top,
+          left: Math.max(0, Math.min(rect.left - box.left, box.width - 320)),
+          above,
+        });
+      }, 280);
+    };
+    const close = () => {
+      window.clearTimeout(show);
+      over = null;
+      setAt(null);
+    };
+    document.addEventListener("mouseover", enter);
+    view.dom.addEventListener("keydown", close);
+    view.dom.addEventListener("mousedown", close);
+    return () => {
+      window.clearTimeout(show);
+      window.clearTimeout(hide);
+      document.removeEventListener("mouseover", enter);
+      view.dom.removeEventListener("keydown", close);
+      view.dom.removeEventListener("mousedown", close);
+    };
+  }, [view, host]);
+
+  if (!at) return null;
+  const info = readLink(at.href, pagePath, pages);
+
+  /** The link's range in the document, from the element under the pointer. */
+  const range = () => {
+    const { link } = view.state.schema.marks;
+    const $pos = view.state.doc.resolve(view.posAtDOM(at.anchor, 0));
+    const found = getMarkRange($pos, link);
+    return found ? { ...found, link } : null;
+  };
+  const edit = () => {
+    const found = range();
+    setAt(null);
+    if (!found) return;
+    view.dispatch(
+      view.state.tr.setSelection(TextSelection.create(view.state.doc, found.from, found.to)),
+    );
+    onEdit();
+  };
+  const remove = () => {
+    const found = range();
+    setAt(null);
+    if (found) view.dispatch(view.state.tr.removeMark(found.from, found.to, found.link));
+    view.focus();
   };
 
   const button =
-    "flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50";
+    "flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-4";
 
   return createPortal(
     <div
-      role="toolbar"
-      aria-label="Link actions"
-      className="flex max-w-md items-center gap-0.5 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+      ref={card}
+      contentEditable={false}
+      role="group"
+      aria-label="Link"
+      className={cn("absolute z-40 w-80", at.above ? "-translate-y-full pb-1.5" : "pt-1.5")}
+      style={{ top: at.top, left: at.left }}
+      onMouseLeave={() => setAt(null)}
     >
-      <span
-        className="max-w-56 truncate px-2 font-mono text-xs text-muted-foreground"
-        title={info.href}
-      >
-        {info.href}
-      </span>
-      <button type="button" className={button} onClick={() => void copy()}>
-        {copied ? <CheckIcon className="size-3.5" /> : <CopyIcon className="size-3.5" />}
-        {copied ? "Copied" : "Copy"}
-      </button>
-      <button type="button" className={button} onClick={onEdit}>
-        Edit
-      </button>
-      {external && (
+      <div className="overflow-hidden rounded-xl bg-popover text-sm text-popover-foreground shadow-lg ring-1 ring-foreground/10">
         <button
           type="button"
-          className={cn(button, "gap-1")}
-          onClick={() => window.open(info.href, "_blank", "noopener,noreferrer")}
+          disabled={info.kind === "missing"}
+          onClick={() => {
+            setAt(null);
+            onOpen(info);
+          }}
+          className="block w-full px-3 pt-2.5 pb-3 text-left transition-colors outline-none enabled:hover:bg-accent/60 focus-visible:bg-accent/60 disabled:cursor-default"
         >
-          <OpenIcon className="size-3.5" />
-          Open
+          {info.kind === "page" ? (
+            <>
+              <span className="block text-xs text-muted-foreground">{info.page.folder}</span>
+              <span className="mt-0.5 block font-medium">{info.page.title || "Untitled"}</span>
+              {info.page.description && (
+                <span className="mt-0.5 line-clamp-2 text-pretty text-muted-foreground">
+                  {info.page.description}
+                </span>
+              )}
+            </>
+          ) : info.kind === "missing" ? (
+            <>
+              <span className="block font-medium text-bad">This page doesn’t exist</span>
+              <code className="mt-1 block truncate font-mono text-xs text-muted-foreground">
+                {info.path}
+              </code>
+            </>
+          ) : (
+            <>
+              <span className="flex items-center gap-1.5 font-medium">
+                <span className="truncate">
+                  {info.kind === "site" ? info.url.hostname.replace(/^www\./, "") : at.href}
+                </span>
+                {info.kind === "site" && (
+                  <OpenIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                )}
+              </span>
+              {info.kind === "site" && (
+                <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
+                  {at.href}
+                </span>
+              )}
+            </>
+          )}
         </button>
-      )}
+        <div className="flex items-center border-t p-1">
+          <button type="button" className={button} onClick={edit}>
+            Edit
+          </button>
+          <button
+            type="button"
+            className={button}
+            onClick={() => void copyText(at.href).then(setCopied)}
+          >
+            {copied ? <CheckIcon /> : <CopyIcon />}
+            {copied ? "Copied" : "Copy"}
+          </button>
+          <button type="button" className={cn(button, "ml-auto")} onClick={remove}>
+            <UnlinkIcon />
+            Remove
+          </button>
+        </div>
+      </div>
     </div>,
-    into,
+    host,
   );
 }

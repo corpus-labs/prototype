@@ -1,307 +1,162 @@
-import * as React from "react";
+// The bar over selected text: what the block is, which can be turned into another kind, then
+// the text's own formatting. Blocks are added with the slash menu and the gutter, so the page
+// needs no fixed toolbar.
 
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ALT, MOD } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 
+import type { BlockKind } from "./blocks";
 import {
   BoldIcon,
-  BulletListIcon,
   CheckIcon,
   ChevronDownIcon,
-  CodeBlockIcon,
   CodeIcon,
-  Heading1Icon,
-  Heading2Icon,
-  Heading3Icon,
   ItalicIcon,
   LinkIcon,
-  OrderedListIcon,
-  QuoteIcon,
   StrikeIcon,
-  TaskListIcon,
-  TextIcon,
+  type EditorIcon,
 } from "./icons";
+import { kindsFor } from "./kinds";
 
-/** What the cursor is in right now, so every control can show its state. */
-export type ToolbarState = {
-  block: "paragraph" | "h1" | "h2" | "h3" | "code" | "other";
-  strong: boolean;
-  emphasis: boolean;
-  strike: boolean;
-  code: boolean;
-  link: boolean;
-  list: "bullet" | "ordered" | "task" | null;
-  quote: boolean;
-  canUndo: boolean;
-  canRedo: boolean;
-};
+export type Mark = "strong" | "emphasis" | "strike" | "code";
 
-export const EMPTY_TOOLBAR: ToolbarState = {
-  block: "paragraph",
-  strong: false,
-  emphasis: false,
-  strike: false,
-  code: false,
-  link: false,
-  list: null,
-  quote: false,
-  canUndo: false,
-  canRedo: false,
-};
-
-export type ToolbarAction =
-  | "paragraph"
-  | "h1"
-  | "h2"
-  | "h3"
-  | "strong"
-  | "emphasis"
-  | "strike"
-  | "code"
-  | "link"
-  | "bullet"
-  | "ordered"
-  | "task"
-  | "quote"
-  | "codeBlock"
-  | "divider"
-  | "table"
-  | "image"
-  | "undo"
-  | "redo";
-
-const MOD =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
-const ALT = MOD === "⌘" ? "⌥" : "Alt+";
-
-const BLOCK_TYPES: {
-  id: "paragraph" | "h1" | "h2" | "h3";
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  keys: string;
-}[] = [
-  { id: "paragraph", label: "Text", icon: TextIcon, keys: `${MOD}${ALT}0` },
-  { id: "h1", label: "Heading 1", icon: Heading1Icon, keys: `${MOD}${ALT}1` },
-  { id: "h2", label: "Heading 2", icon: Heading2Icon, keys: `${MOD}${ALT}2` },
-  { id: "h3", label: "Heading 3", icon: Heading3Icon, keys: `${MOD}${ALT}3` },
-];
+/** What's selected right now, so every control can show its state. */
+export type Marks = Record<Mark, boolean> & { link: string | null };
 
 function Tool({
   label,
   keys,
   icon: Icon,
-  on = false,
-  disabled = false,
-  small = false,
-  onAction,
+  on,
+  onPress,
 }: {
   label: string;
-  keys?: string;
-  icon: React.ComponentType<{ className?: string }>;
-  on?: boolean;
-  disabled?: boolean;
-  /** The selection menu's tighter size. */
-  small?: boolean;
-  onAction: () => void;
+  keys: string;
+  icon: EditorIcon;
+  on: boolean;
+  onPress: () => void;
 }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={on}
-      title={keys ? `${label}  ${keys}` : label}
-      disabled={disabled}
-      // Keep the editor's selection while clicking.
-      onMouseDown={(e) => e.preventDefault()}
-      onClick={onAction}
-      className={cn(
-        "flex shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-35 [&_svg]:size-4",
-        small ? "size-7" : "size-8",
-        on && "bg-accent text-foreground",
-      )}
-    >
-      <Icon />
-    </button>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={label}
+            aria-pressed={on}
+            // Keep the editor's selection while clicking.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onPress}
+            className={cn(
+              "flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+              on && "bg-accent text-foreground",
+            )}
+          >
+            <Icon className="size-4" />
+          </button>
+        }
+      />
+      <TooltipContent>
+        {label} {keys}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
-function Divider() {
-  return <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />;
-}
-
-/** What a block can be turned into from the selection menu, in the order Notion lists them. */
-const TURN_INTO: {
-  id: ToolbarAction;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-  keys?: string;
-  on: (s: ToolbarState) => boolean;
-}[] = [
-  ...BLOCK_TYPES.map((b) => ({
-    id: b.id,
-    label: b.label,
-    icon: b.icon,
-    keys: b.keys,
-    on: (s: ToolbarState) => s.block === b.id && !s.list && !s.quote,
-  })),
-  {
-    id: "bullet",
-    label: "Bulleted list",
-    icon: BulletListIcon,
-    keys: `${MOD}${ALT}8`,
-    on: (s) => s.list === "bullet",
-  },
-  {
-    id: "ordered",
-    label: "Numbered list",
-    icon: OrderedListIcon,
-    keys: `${MOD}${ALT}7`,
-    on: (s) => s.list === "ordered",
-  },
-  { id: "task", label: "To-do list", icon: TaskListIcon, on: (s) => s.list === "task" },
-  { id: "quote", label: "Quote", icon: QuoteIcon, keys: `${MOD}⇧B`, on: (s) => s.quote },
-  {
-    id: "codeBlock",
-    label: "Code block",
-    icon: CodeBlockIcon,
-    keys: `${MOD}${ALT}C`,
-    on: (s) => s.block === "code",
-  },
-];
-
-/**
- * The menu over selected text, the way Notion's works: what the block is, which can be
- * turned into another kind, then the text marks. Blocks are added with the slash menu
- * and the gutter beside each block, so the page needs no fixed toolbar.
- */
 export function SelectionBar({
-  state,
-  onAction,
+  kind,
+  marks,
+  mdx,
+  onKind,
+  onMark,
+  onLink,
   editorElement,
 }: {
-  state: ToolbarState;
-  onAction: (action: ToolbarAction) => void;
+  kind: BlockKind | null;
+  marks: Marks;
+  mdx: boolean;
+  onKind: (kind: BlockKind) => void;
+  onMark: (mark: Mark) => void;
+  onLink: () => void;
   /** The editable text, which gets focus back when the menu closes. */
   editorElement: () => HTMLElement | null;
 }) {
-  const current = TURN_INTO.find((t) => t.on(state));
-  const blockLabel = current?.label ?? "Text";
-  const inCode = state.block === "code";
+  const kinds = kindsFor(mdx);
+  const current = kinds.find((k) => k.id === kind);
   return (
     <div
       role="toolbar"
       aria-label="Format"
-      className="flex items-center gap-0.5 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
+      className="flex items-center gap-0.5 rounded-xl bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10"
     >
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
             <button
               type="button"
-              // Keep the editor's selection while the menu opens.
               onMouseDown={(e) => e.preventDefault()}
-              className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-sm whitespace-nowrap outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-accent"
-              aria-label={`Turn into, now ${blockLabel}`}
+              className="flex h-7 shrink-0 items-center gap-1 rounded-md pr-1.5 pl-2 text-[13px] whitespace-nowrap outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-accent"
+              aria-label={`Turn into another kind of block, now ${current?.label ?? "text"}`}
             />
           }
         >
-          {blockLabel}
-          <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+          {current?.label ?? "Text"}
+          <ChevronDownIcon className="size-3 text-muted-foreground" />
         </DropdownMenuTrigger>
         {/* Closing hands focus back to the text, so typing carries on in the new block. */}
-        <DropdownMenuContent align="start" className="w-56" finalFocus={editorElement}>
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>Turn into</DropdownMenuLabel>
-            {TURN_INTO.slice(0, 4).map((t) => (
-              <TurnIntoItem key={t.id} item={t} on={t.on(state)} onAction={onAction} />
-            ))}
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          <DropdownMenuGroup>
-            {TURN_INTO.slice(4).map((t) => (
-              <TurnIntoItem key={t.id} item={t} on={t.on(state)} onAction={onAction} />
-            ))}
-          </DropdownMenuGroup>
+        <DropdownMenuContent align="start" className="w-60" finalFocus={editorElement}>
+          {kinds.map((k) => (
+            <DropdownMenuItem key={k.id} onClick={() => onKind(k.id)}>
+              <k.icon />
+              {k.label}
+              {k.id === kind ? (
+                <CheckIcon className="ml-auto" />
+              ) : (
+                k.keys && <DropdownMenuShortcut>{k.keys}</DropdownMenuShortcut>
+              )}
+            </DropdownMenuItem>
+          ))}
         </DropdownMenuContent>
       </DropdownMenu>
 
-      <Divider />
+      <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border" />
       <Tool
-        small
         label="Bold"
         keys={`${MOD}B`}
         icon={BoldIcon}
-        on={state.strong}
-        disabled={inCode}
-        onAction={() => onAction("strong")}
+        on={marks.strong}
+        onPress={() => onMark("strong")}
       />
       <Tool
-        small
         label="Italic"
         keys={`${MOD}I`}
         icon={ItalicIcon}
-        on={state.emphasis}
-        disabled={inCode}
-        onAction={() => onAction("emphasis")}
+        on={marks.emphasis}
+        onPress={() => onMark("emphasis")}
       />
       <Tool
-        small
         label="Strikethrough"
         keys={`${MOD}${ALT}X`}
         icon={StrikeIcon}
-        on={state.strike}
-        disabled={inCode}
-        onAction={() => onAction("strike")}
+        on={marks.strike}
+        onPress={() => onMark("strike")}
       />
       <Tool
-        small
-        label="Inline code"
+        label="Code"
         keys={`${MOD}E`}
         icon={CodeIcon}
-        on={state.code}
-        disabled={inCode}
-        onAction={() => onAction("code")}
+        on={marks.code}
+        onPress={() => onMark("code")}
       />
-      <Tool
-        small
-        label="Link"
-        keys={`${MOD}K`}
-        icon={LinkIcon}
-        on={state.link}
-        disabled={inCode}
-        onAction={() => onAction("link")}
-      />
+      <Tool label="Link" keys={`${MOD}K`} icon={LinkIcon} on={!!marks.link} onPress={onLink} />
     </div>
-  );
-}
-
-function TurnIntoItem({
-  item,
-  on,
-  onAction,
-}: {
-  item: (typeof TURN_INTO)[number];
-  on: boolean;
-  onAction: (action: ToolbarAction) => void;
-}) {
-  return (
-    <DropdownMenuItem onClick={() => onAction(item.id)}>
-      <item.icon />
-      {item.label}
-      {on ? (
-        <CheckIcon className="ml-auto" />
-      ) : (
-        item.keys && <DropdownMenuShortcut>{item.keys}</DropdownMenuShortcut>
-      )}
-    </DropdownMenuItem>
   );
 }

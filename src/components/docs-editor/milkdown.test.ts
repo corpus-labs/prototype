@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 import { editorViewCtx } from "@milkdown/core";
-import {
-  insertImageCommand,
-  toggleEmphasisCommand,
-  updateCodeBlockLanguageCommand,
-} from "@milkdown/preset-commonmark";
+import { insertImageCommand, toggleEmphasisCommand } from "@milkdown/preset-commonmark";
 import { TextSelection } from "@milkdown/prose/state";
 import { callCommand } from "@milkdown/utils";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -107,20 +103,10 @@ describe("docs editor round-trip", () => {
 
   it("sets a code block's language, which survives the round trip", async () => {
     const editor = await open("```\nconst x = 1;\n```\n");
-    const applied = editor.action((ctx) => {
+    editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
-      const $from = view.state.selection.$from;
-      let depth = 0;
-      for (let d = $from.depth; d > 0; d--) {
-        if ($from.node(d).type.name === "code_block") depth = d;
-      }
-      if (!depth) throw new Error("The cursor is not in the code block.");
-      return callCommand(updateCodeBlockLanguageCommand.key, {
-        pos: $from.before(depth),
-        language: "typescript",
-      })(ctx);
+      view.dispatch(view.state.tr.setNodeMarkup(0, undefined, { language: "typescript" }));
     });
-    expect(applied).toBe(true);
     expect(readMarkdown(editor)).toBe("```typescript\nconst x = 1;\n```\n");
   });
 

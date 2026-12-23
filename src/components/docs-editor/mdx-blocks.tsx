@@ -2,39 +2,20 @@
 // editor as they read on the page, each with a small form to change it. The file keeps the
 // block's exact source, and the editor never runs it. See proposed-library-and-inbox.md.
 import * as React from "react";
-import type { NodeView, NodeViewConstructor } from "@milkdown/prose/view";
-import type { Ctx } from "@milkdown/ctx";
-import { editorViewCtx } from "@milkdown/core";
+import type { EditorView, NodeView, NodeViewConstructor } from "@milkdown/prose/view";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SegmentedControl } from "@/components/common";
+import { MDX_BLOCK, MdxBlock } from "@/components/mdx-block";
 import { parseMdx } from "@/lib/mdx-lite";
-import { MdxPeople } from "@/pages/guidelines";
 
-import { CheckIcon, QuoteIcon, XIcon } from "./icons";
-import type { Block } from "./menus";
+import { deleteBlock, insertBlock } from "./blocks";
+import { CheckIcon, NoteIcon, XIcon } from "./icons";
+import type { MenuItem } from "./menus";
+import type { Widget, Widgets } from "./widgets";
 
-/** An MDX block the editor shows as a card. Other raw HTML still shows as text. */
-export const MDX_BLOCK = /^<(Do|Dont|Callout|Preview)\b/;
-
-export type MdxCardInfo = {
-  id: number;
-  dom: HTMLElement;
-  value: string;
-  getPos: () => number | undefined;
-  /** Opens in its form, for a block just added from the slash menu. */
-  fresh: boolean;
-};
-
-type Registry = {
-  add: (card: MdxCardInfo) => void;
-  update: (id: number, value: string) => void;
-  remove: (id: number) => void;
-};
-
-let nextId = 0;
 // Set by the slash menu right before it inserts a block, so the new card opens its form.
 let openNext = false;
 
@@ -42,73 +23,63 @@ let openNext = false;
  * A ProseMirror node view for the html node. MDX blocks get a container React fills in;
  * anything else falls back to the node's own rendering, which shows it as text.
  */
-export function mdxNodeView(registry: Registry): NodeViewConstructor {
+export function mdxView(widgets: Widgets): NodeViewConstructor {
   return (node, _view, getPos) => {
-    const value = String(node.attrs.value ?? "");
+    const isCard = (value: unknown) => MDX_BLOCK.test(String(value ?? "").trim());
     // Returning nothing makes ProseMirror render the node the usual way.
-    if (!MDX_BLOCK.test(value.trim())) return undefined as unknown as NodeView;
+    if (!isCard(node.attrs.value)) return undefined as unknown as NodeView;
     const dom = document.createElement("div");
     dom.className = "docs-mdx-card";
     dom.contentEditable = "false";
-    const id = ++nextId;
-    registry.add({ id, dom, value, getPos, fresh: openNext });
+    const id = widgets.add({ kind: "mdx", dom, node, getPos, fresh: openNext });
     openNext = false;
     return {
       dom,
       update: (next) => {
-        if (next.type !== node.type || !MDX_BLOCK.test(String(next.attrs.value).trim()))
-          return false;
-        registry.update(id, String(next.attrs.value));
+        if (next.type !== node.type || !isCard(next.attrs.value)) return false;
+        widgets.update(id, next);
         return true;
       },
       // The card handles its own clicks and typing.
       stopEvent: () => true,
       ignoreMutation: () => true,
-      destroy: () => registry.remove(id),
+      destroy: () => widgets.remove(id),
     };
   };
 }
 
-/** Puts a block on its own line: in place of an empty paragraph, or after the current one. */
-function insertBlock(value: string) {
-  return (ctx: Ctx) => {
-    const view = ctx.get(editorViewCtx);
-    const { schema, selection } = view.state;
-    const para = schema.nodes.paragraph.create(null, schema.nodes.html.create({ value }));
-    const $from = selection.$from;
-    const empty = $from.parent.type.name === "paragraph" && $from.parent.content.size === 0;
-    openNext = true;
-    view.dispatch(
-      empty
-        ? view.state.tr.replaceWith($from.before(), $from.after(), para)
-        : view.state.tr.insert($from.after(), para),
-    );
-    return true;
-  };
-}
+/** Puts a card on a line of its own, open and ready to fill in. */
+const insert = (value: string) => (view: EditorView) => {
+  const { nodes } = view.state.schema;
+  openNext = true;
+  insertBlock(view, nodes.paragraph.create(null, nodes.html.create({ value })));
+};
 
 /** The slash menu's page blocks, offered on MDX pages only. */
-export const MDX_INSERTS: Block[] = [
+export const MDX_ITEMS: MenuItem[] = [
   {
     id: "mdx-do",
     label: "Do example",
-    detail: "What to do, with a short title",
+    group: "Guidance",
     icon: CheckIcon,
-    run: insertBlock(`<Do title="">\n</Do>`),
+    words: "good right yes",
+    run: insert(`<Do title="">\n</Do>`),
   },
   {
     id: "mdx-dont",
     label: "Don’t example",
-    detail: "What to avoid, with a short title",
+    group: "Guidance",
     icon: XIcon,
-    run: insertBlock(`<Dont title="">\n</Dont>`),
+    words: "bad wrong avoid no",
+    run: insert(`<Dont title="">\n</Dont>`),
   },
   {
     id: "mdx-callout",
     label: "Callout",
-    detail: "A note readers shouldn’t miss",
-    icon: QuoteIcon,
-    run: insertBlock(`<Callout tone="info">\n</Callout>`),
+    group: "Guidance",
+    icon: NoteIcon,
+    words: "note tip warning info",
+    run: insert(`<Callout tone="info">\n</Callout>`),
   },
 ];
 
@@ -268,31 +239,30 @@ function MdxForm({
 }
 
 /** A block as it reads on the page, with an Edit button on hover that opens its form. */
-export function MdxCard({
-  card,
-  onSave,
-  onDelete,
-}: {
-  card: MdxCardInfo;
-  onSave: (value: string) => void;
-  onDelete: () => void;
-}) {
-  const [editing, setEditing] = React.useState(card.fresh);
+export function MdxCard({ widget, view }: { widget: Widget; view: EditorView }) {
+  const [editing, setEditing] = React.useState(!!widget.fresh);
+  const value = String(widget.node.attrs.value);
+  const save = (next: string) => {
+    const pos = widget.getPos();
+    if (pos !== undefined)
+      view.dispatch(view.state.tr.setNodeMarkup(pos, undefined, { value: next }));
+    setEditing(false);
+  };
+  const remove = () => {
+    const pos = widget.getPos();
+    if (pos === undefined) return;
+    // The card is alone in its paragraph, so the paragraph goes with it.
+    const $pos = view.state.doc.resolve(pos);
+    deleteBlock(view, { pos: $pos.before(), node: $pos.parent });
+    view.focus();
+  };
   if (editing)
     return (
-      <MdxForm
-        value={card.value}
-        onSave={(v) => {
-          onSave(v);
-          setEditing(false);
-        }}
-        onCancel={() => setEditing(false)}
-        onDelete={onDelete}
-      />
+      <MdxForm value={value} onSave={save} onCancel={() => setEditing(false)} onDelete={remove} />
     );
   return (
     <div className="group/mdx relative -mx-3 rounded-lg px-3 py-1 transition-colors hover:bg-muted/40">
-      <MdxPeople body={card.value} />
+      <MdxBlock source={value} />
       <Button
         size="xs"
         variant="outline"

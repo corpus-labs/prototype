@@ -1,4 +1,6 @@
-import * as React from "react";
+import { slug } from "@core/markdown/slug";
+
+export { slug };
 
 export type Block =
   | { t: "front"; data: Record<string, string>; key: string }
@@ -19,14 +21,6 @@ export type Block =
     }
   | { t: "preview"; attrs: Record<string, string>; key: string }
   | { t: "callout"; tone: string; text: string; key: string };
-
-export function slug(s: string) {
-  return s
-    .toLowerCase()
-    .replace(/[`’'"]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-}
 
 /** Tag attributes. A bare attribute, like `loading`, is a true flag. */
 function attrs(s: string) {
@@ -157,72 +151,4 @@ export function parseMdx(src: string): Block[] {
     else i++;
   }
   return blocks;
-}
-
-/**
- * Turns a link's href into an app route, or returns undefined when it isn't a
- * page this app knows. Docs pages provide one so their relative links open the
- * right page.
- */
-export const LinkResolver = React.createContext<((href: string) => string | undefined) | null>(
-  null,
-);
-
-const LINK = /^\[([^\]]+)\]\(([^)\s]+)\)$/;
-const LINK_CLASS =
-  "font-medium underline decoration-border underline-offset-4 transition-colors hover:decoration-foreground";
-
-/** Inline formatting: `code`, **bold**, and [links](href). */
-export function Inline({ text }: { text: string }) {
-  const resolve = React.useContext(LinkResolver);
-  const parts = text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)\s]+\))/g);
-  return (
-    <>
-      {parts.map((p, i) => {
-        const link = p.match(LINK);
-        if (link) {
-          const [, label, href] = link;
-          const route = resolve?.(href);
-          if (route)
-            return (
-              <a key={i} href={route} className={LINK_CLASS}>
-                {label}
-              </a>
-            );
-          if (/^https?:\/\//.test(href))
-            return (
-              <a key={i} href={href} target="_blank" rel="noreferrer" className={LINK_CLASS}>
-                {label}
-              </a>
-            );
-          // A link to a page this app doesn't have reads as plain text, not a broken link.
-          return <React.Fragment key={i}>{label}</React.Fragment>;
-        }
-        if (p.startsWith("`") && p.endsWith("`") && p.length > 1)
-          return (
-            <code key={i} className="rounded-[5px] bg-muted px-1 py-0.5 font-mono text-[0.86em]">
-              {p.slice(1, -1)}
-            </code>
-          );
-        if (p.startsWith("**") && p.endsWith("**"))
-          return (
-            <strong key={i} className="font-semibold">
-              {p.slice(2, -2)}
-            </strong>
-          );
-        return <React.Fragment key={i}>{p}</React.Fragment>;
-      })}
-    </>
-  );
-}
-
-/** Groups blocks into sections keyed by heading so views can link them. */
-export function sectionize(blocks: Block[]) {
-  const sections: { key: string; blocks: Block[] }[] = [];
-  for (const b of blocks) {
-    const last = sections[sections.length - 1];
-    if (!last || last.key !== b.key) sections.push({ key: b.key, blocks: [b] });
-    else last.blocks.push(b);
-  }
-  return sections;
 }
