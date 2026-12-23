@@ -163,7 +163,7 @@ function Source({
 }: {
   project: DocsProject;
   page: DocPage;
-  section?: string | null;
+  section?: { id: string; text: string } | null;
   className?: string;
 }) {
   return (
@@ -175,7 +175,7 @@ function Source({
       )}
     >
       {page.title}
-      {section ? `, ${section}` : ""}
+      {section ? `, ${section.text}` : ""}
     </a>
   );
 }

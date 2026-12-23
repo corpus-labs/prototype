@@ -51,21 +51,23 @@ function words(text: string): string[] {
 
 function plain(md: string) {
   return md
+    .replace(/^> ?(\[!\w+\]\n)?/gm, "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/[`*_]/g, "")
-    .replace(/^[-*]\s+/gm, "")
+    .replace(/^([-*]|\d+\.)\s+/gm, "")
     .replace(/\s*\n\s*/g, " ")
     .trim();
 }
 
 type Section = { heading: string | null; text: string };
 
+/** A page a paragraph, list, or callout at a time. Tables and code don't read as an answer. */
 function sectionsOf(page: HelpPage): Section[] {
   const out: Section[] = [];
   let heading: string | null = null;
-  for (const block of page.body.split(/\n\s*\n/)) {
+  for (const block of page.body.replace(/^```[\s\S]*?^```$/gm, "").split(/\n\s*\n/)) {
     const b = block.trim();
-    if (!b) continue;
+    if (!b || b.startsWith("|")) continue;
     const h = b.match(/^#{2,3}\s+(.*)$/);
     if (h) {
       heading = h[1];
