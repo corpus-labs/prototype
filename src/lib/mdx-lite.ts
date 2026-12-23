@@ -29,6 +29,7 @@ function attrs(s: string) {
   return out;
 }
 
+const ITEM = /^(?:[-*]|\d+[.)])(?:\s+|$)/;
 const PREVIEW_LINE = /^<Preview\b([^>]*)\/>$/;
 
 /** Parses the small MDX dialect Corpus pages use. Unknown syntax falls back to paragraphs. */
@@ -129,10 +130,11 @@ export function parseMdx(src: string): Block[] {
       i++;
       continue;
     }
-    if (/^[-*]\s/.test(trimmed)) {
+    // A numbered list says the same as a bulleted one: a rule is a rule either way.
+    if (ITEM.test(trimmed)) {
       const items: string[] = [];
-      while (i < lines.length && /^[-*]\s?/.test(lines[i].trim()) && lines[i].trim()) {
-        items.push(lines[i].trim().replace(/^[-*]\s?/, ""));
+      while (i < lines.length && ITEM.test(lines[i].trim())) {
+        items.push(lines[i].trim().replace(ITEM, ""));
         i++;
       }
       blocks.push({ t: "ul", items, key });
@@ -142,7 +144,7 @@ export function parseMdx(src: string): Block[] {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(#{1,3}\s|```|<(Do|Dont|Callout|Preview)\b|[-*]\s)/.test(lines[i].trim())
+      !/^(#{1,3}\s|```|<(Do|Dont|Callout|Preview)\b|(?:[-*]|\d+[.)])\s)/.test(lines[i].trim())
     ) {
       para.push(lines[i].trim());
       i++;

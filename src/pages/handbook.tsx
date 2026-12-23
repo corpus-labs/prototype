@@ -20,8 +20,8 @@ import { useLit } from "@/components/petals";
 import { HomeHeader, useProjectMap } from "@/components/project-home";
 import { Missing, WrittenPage } from "@/components/written-page";
 import { dirOf } from "@/data/handbook-pages";
-import { docsProjects, type DocPage } from "@/data/workspace";
-import { guideLines, type Line } from "@/lib/agent-format";
+import { docsProjects } from "@/data/workspace";
+import { pageLines } from "@/lib/agent-format";
 import { modelLabel, PROVIDER_LABEL } from "@/lib/ai-models";
 import { useInbox } from "@/lib/inbox";
 import { docsTargets } from "@/lib/link-targets";
@@ -42,14 +42,6 @@ import { cn } from "@/lib/utils";
 import { InboxNotice } from "@/pages/inbox";
 import { joinFrontmatter, pageMetaSchema } from "@core/markdown/frontmatter";
 import { linkContext } from "@core/markdown/links";
-
-/** What an agent gets for a docs page: the same Markdown, keyed by section like the page. */
-function pageLines(page: DocPage): Line[] {
-  const intro: Line[] = [{ text: `# ${page.title}`, key: "intro", kind: "h1" }];
-  if (page.description)
-    intro.push({ text: "", key: "intro" }, { text: page.description, key: "intro" });
-  return [...intro, ...guideLines(page.body)];
-}
 
 /**
  * A docs project's home is a page: what it is, what's waiting in the inbox, and the index
