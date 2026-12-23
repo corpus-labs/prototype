@@ -1,6 +1,4 @@
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
+import { parseMarkdown, plainText, type MdNode } from "./parse";
 
 // Pages link to each other with standard relative Markdown links, so the files
 // read correctly on GitHub and agents can follow them without help. Paths here
@@ -46,10 +44,6 @@ export function resolveLink(from: string, href: string): string | null {
   return out.join("/");
 }
 
-type MdNode = { type: string; url?: string; children?: MdNode[] };
-
-const parser = unified().use(remarkParse).use(remarkGfm);
-
 /** Every link target in a page body, in the order they appear. */
 export function linksIn(body: string): string[] {
   const out: string[] = [];
@@ -57,6 +51,72 @@ export function linksIn(body: string): string[] {
     if ((node.type === "link" || node.type === "definition") && node.url) out.push(node.url);
     node.children?.forEach(walk);
   };
-  walk(parser.parse(body) as unknown as MdNode);
+  walk(parseMarkdown(body));
   return out;
+}
+
+/** Where a link's address sits in the source, or null for bare addresses like <https://…>. */
+function addressRange(body: string, node: MdNode): [start: number, end: number] | null {
+  const from = node.position?.start.offset;
+  const to = node.position?.end.offset;
+  if (from === undefined || to === undefined) return null;
+  // The words end where the last child does. An address can't come before that.
+  const words = node.children?.[node.children.length - 1]?.position?.end.offset ?? from;
+  const pattern =
+    node.type === "definition" ? /\]:\s*(<[^>\n]*>|\S+)/ : /\]\(\s*(<[^>\n]*>|[^\s)]*)/;
+  const m = body.slice(words, to).match(pattern);
+  if (!m) return null;
+  const start = words + m.index! + m[0].length - m[1].length;
+  return [start, start + m[1].length];
+}
+
+/**
+ * Keeps links working when pages move. `path` is where this page was, `now` is where it is,
+ * and `moved` says where other pages went. Only addresses that have to change are touched.
+ */
+export function rewriteLinks(
+  body: string,
+  path: string,
+  now: string,
+  moved: Record<string, string> = {},
+): string {
+  const edits: { at: [number, number]; to: string }[] = [];
+  const walk = (node: MdNode) => {
+    node.children?.forEach(walk);
+    if ((node.type !== "link" && node.type !== "definition") || !node.url) return;
+    // A link from the root of the repository doesn't depend on where this page is.
+    const target = resolveLink(path, node.url);
+    if (!target) return;
+    const next = target === path ? now : (moved[target] ?? target);
+    if (node.url.startsWith("/") ? next === target : path === now && next === target) return;
+    const at = addressRange(body, node);
+    if (!at) return;
+    const rest = node.url.match(/[?#].*$/)?.[0] ?? "";
+    const to = (node.url.startsWith("/") ? `/${next}` : relativeLink(now, next)) + rest;
+    if (to !== node.url) edits.push({ at, to: /[\s()]/.test(to) ? `<${to}>` : to });
+  };
+  walk(parseMarkdown(body));
+  // From the end, so the earlier positions stay true.
+  return edits
+    .sort((a, b) => b.at[0] - a.at[0])
+    .reduce((text, { at, to }) => text.slice(0, at[0]) + to + text.slice(at[1]), body);
+}
+
+/** The sentence a page uses to link somewhere, for showing beside the link back to it. */
+export function linkContext(body: string, path: string, target: string): string | null {
+  let found: string | null = null;
+  const walk = (node: MdNode, block: MdNode | null) => {
+    if (found !== null) return;
+    if (node.type === "link" && node.url && resolveLink(path, node.url) === target) {
+      const words = plainText(node);
+      const text = block ? plainText(block).replace(/\s+/g, " ").trim() : words;
+      const sentences = text.match(/[^.!?]+[.!?]*(?:\s|$)/g) ?? [text];
+      found = (sentences.find((s) => s.includes(words)) ?? text).trim();
+      return;
+    }
+    const next = node.type === "paragraph" || node.type === "heading" ? node : block;
+    node.children?.forEach((child) => walk(child, next));
+  };
+  walk(parseMarkdown(body), null);
+  return found;
 }

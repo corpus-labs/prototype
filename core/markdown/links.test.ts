@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { handbookFixtures } from "./fixtures";
 import { splitFrontmatter } from "./frontmatter";
-import { linksIn, relativeLink, resolveLink } from "./links";
+import { linkContext, linksIn, relativeLink, resolveLink, rewriteLinks } from "./links";
 
 describe("relativeLink", () => {
   it("climbs out of the folder for pages elsewhere", () => {
@@ -66,5 +66,49 @@ describe("linksIn", () => {
         if (target) expect(paths, `${path} links to ${href}`).toContain(target);
       }
     }
+  });
+});
+
+describe("rewriteLinks", () => {
+  const body =
+    "Read [the guide](../content/content-style.md#dates) and `[not](a.md)`.\n\n" +
+    "- [On call](on-call.md) or [the site](https://acme.com/a.md)\n\n[ref]: ./on-call.md\n";
+
+  it("points a moved page's links at the same pages from its new place", () => {
+    expect(rewriteLinks(body, "docs/engineering/deploying.md", "docs/team/deploying.md")).toBe(
+      "Read [the guide](../content/content-style.md#dates) and `[not](a.md)`.\n\n" +
+        "- [On call](../engineering/on-call.md) or [the site](https://acme.com/a.md)\n\n" +
+        "[ref]: ../engineering/on-call.md\n",
+    );
+  });
+
+  it("follows a page that moved, and leaves every other character alone", () => {
+    const at = "docs/engineering/deploying.md";
+    const out = rewriteLinks(body, at, at, { "docs/content/content-style.md": "docs/style.md" });
+    expect(out).toBe(body.replace("../content/content-style.md#dates", "../style.md#dates"));
+  });
+
+  it("changes nothing when nothing moved", () => {
+    const at = "docs/engineering/deploying.md";
+    expect(rewriteLinks(body, at, at, { "docs/other.md": "docs/else.md" })).toBe(body);
+  });
+
+  it("round-trips every handbook page out of its folder and back", () => {
+    for (const [path, source] of handbookFixtures) {
+      const page = splitFrontmatter(source).body;
+      const there = rewriteLinks(page, path, "docs/somewhere/else.md");
+      expect(rewriteLinks(there, "docs/somewhere/else.md", path)).toBe(page);
+    }
+  });
+});
+
+describe("linkContext", () => {
+  it("finds the sentence that links to a page", () => {
+    const body =
+      "First things. Then read the [deploy steps](../engineering/deploying.md) twice. Done.\n";
+    expect(linkContext(body, "docs/team/a.md", "docs/engineering/deploying.md")).toBe(
+      "Then read the deploy steps twice.",
+    );
+    expect(linkContext(body, "docs/team/a.md", "docs/team/b.md")).toBeNull();
   });
 });

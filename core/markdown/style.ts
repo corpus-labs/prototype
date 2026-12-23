@@ -1,5 +1,7 @@
 import type { Options } from "remark-stringify";
 
+import { writeCallout } from "./callouts";
+
 /**
  * The one way Corpus writes Markdown. The docs editor and normalizeMarkdown()
  * both use it, so opening and saving a page never rewrites lines nobody touched.
@@ -19,4 +21,6 @@ export const markdownStyle: Options = {
   setext: false,
   closeAtx: false,
   quote: '"',
+  // remark doesn't know callouts, so the handler comes with the style.
+  handlers: { callout: writeCallout } as unknown as Options["handlers"],
 };
