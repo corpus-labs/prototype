@@ -202,6 +202,30 @@ describe("adding blocks", () => {
     expect(read()).toBe("one\n\n---\n\ntwo\n");
   });
 
+  it("leaves a line under a divider, instead of the heading that comes next", async () => {
+    const { view, read } = await open("one\n\n## Next\n", "one");
+    insertBlock(view, view.state.schema.nodes.hr.create());
+    view.dispatch(view.state.tr.insertText("two"));
+    expect(read()).toBe("one\n\n---\n\ntwo\n\n## Next\n");
+  });
+
+  it.each([
+    ["three dashes", "x\n\n## Next\n", "---two", "---\n\ntwo\n\n## Next\n"],
+    ["three stars and a space", "x\n", "*** two", "---\n\ntwo\n"],
+    // There's no room for a divider in here, so they stay what was typed.
+    ["dashes in a list", "- x\n", "---two", "- \\---two\n"],
+  ])("makes a divider from typing: %s", async (_what, before, typed, after) => {
+    const { view, read } = await open(before);
+    const at = before.startsWith("-") ? 3 : 1;
+    view.dispatch(view.state.tr.delete(at, at + 1));
+    for (const letter of typed) {
+      const { from, to } = view.state.selection;
+      if (!view.someProp("handleTextInput", (f) => f(view, from, to, letter, () => view.state.tr)))
+        view.dispatch(view.state.tr.insertText(letter, from, to));
+    }
+    expect(read()).toBe(after);
+  });
+
   it("ends a list when a block goes in its empty item", async () => {
     const { view, read } = await open("- one\n", "one");
     addAfter(view, block(view));

@@ -16,6 +16,7 @@ import {
   bulletListSchema,
   commonmark,
   headingSchema,
+  insertHrInputRule,
   linkSchema,
   orderedListSchema,
   paragraphSchema,
@@ -27,9 +28,11 @@ import {
   tableCellSchema,
   tableHeaderSchema,
 } from "@milkdown/preset-gfm";
-import type { Node } from "@milkdown/prose/model";
+import { InputRule } from "@milkdown/prose/inputrules";
+import { Fragment, type Node } from "@milkdown/prose/model";
+import { TextSelection } from "@milkdown/prose/state";
 import type { NodeViewConstructor } from "@milkdown/prose/view";
-import { getMarkdown } from "@milkdown/utils";
+import { $inputRule, getMarkdown } from "@milkdown/utils";
 
 import { markdownStyle } from "@core/markdown/style";
 
@@ -149,9 +152,27 @@ const cells = [tableCellSchema, tableHeaderSchema].map((cell) =>
   }),
 );
 
-const plainCommonmark = commonmark.filter(
-  (plugin) => !(remarkPreserveEmptyLinePlugin as MilkdownPlugin[]).includes(plugin),
+/**
+ * Three dashes are a divider, with a line under it to carry on in. Milkdown leaves the cursor
+ * at the start of whatever comes next, so the next letter would land in somebody's heading.
+ */
+const divider = $inputRule(
+  () =>
+    new InputRule(/^(?:---|___\s|\*\*\*\s)$/, (state, _match, start, end) => {
+      const { hr, paragraph } = state.schema.nodes;
+      const $at = state.doc.resolve(start);
+      const at = $at.index(-1);
+      const rest = $at.parent.content.cut(end - $at.start());
+      const blocks = Fragment.from([hr.create(), paragraph.create(null, rest)]);
+      if ($at.parent.type !== paragraph || !$at.node(-1).canReplace(at, at + 1, blocks))
+        return null;
+      const tr = state.tr.replaceWith($at.before(), $at.after(), blocks);
+      return tr.setSelection(TextSelection.create(tr.doc, $at.before() + 2)).scrollIntoView();
+    }),
 );
+
+const replaced: MilkdownPlugin[] = [...remarkPreserveEmptyLinePlugin, insertHrInputRule];
+const plainCommonmark = commonmark.filter((plugin) => !replaced.includes(plugin));
 
 export type DocsEditorOptions = {
   root: HTMLElement;
@@ -209,6 +230,7 @@ export function createDocsEditor({
     .use(lists.flat())
     .use(cells.flat())
     .use(link)
+    .use(divider)
     .use(callout)
     .use(mdx ? mdxBlocks : [])
     .use(history)

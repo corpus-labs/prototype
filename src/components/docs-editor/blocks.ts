@@ -420,7 +420,11 @@ export function insertBlock(view: EditorView, node: Node) {
     : state.tr.insert(start, node);
   const end = start + node.nodeSize;
   const typable = node.isTextblock || node.type.name === "table" || node.type.name === "callout";
-  if (!tr.doc.resolve(end).nodeAfter) tr.insert(end, state.schema.nodes.paragraph.create());
+  // Under a divider the next thing is somebody's heading, which isn't a place to carry on.
+  const next = tr.doc.resolve(end).nodeAfter;
+  const line = next?.type.name === "paragraph" && !next.content.size;
+  if (!next || (node.type.name === "hr" && !line))
+    tr.insert(end, state.schema.nodes.paragraph.create());
   tr.setSelection(Selection.near(tr.doc.resolve(typable ? start + 1 : end + 1)));
   view.dispatch(tr.scrollIntoView());
 }
