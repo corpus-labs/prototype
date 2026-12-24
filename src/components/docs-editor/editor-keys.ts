@@ -2,7 +2,7 @@
 // These run on the view's own props, which it asks before any plugin.
 import { lift } from "@milkdown/prose/commands";
 import { liftListItem } from "@milkdown/prose/schema-list";
-import { NodeSelection, Selection, TextSelection } from "@milkdown/prose/state";
+import { NodeSelection, Selection } from "@milkdown/prose/state";
 import type { EditorView } from "@milkdown/prose/view";
 
 import { CALLOUT_TONES, type CalloutTone } from "@core/markdown/callouts";
@@ -17,6 +17,7 @@ import {
   deleteBlock,
   depthOf,
   duplicateBlock,
+  lineAfter,
   moveBlock,
   turnInto,
   type BlockKind,
@@ -102,7 +103,8 @@ export function handleKeys(
   const { key } = event;
   if (!(selection instanceof NodeSelection)) byBlock.delete(view);
 
-  if (mod && !event.altKey && key.toLowerCase() === "k") {
+  // Code has no links in it, so there ⌘K searches, like it does everywhere else.
+  if (mod && !event.altKey && key.toLowerCase() === "k" && !parent.type.spec.code) {
     actions.link();
     return true;
   }
@@ -187,12 +189,18 @@ export function handleKeys(
       if (cell.row < info.rows - 1) enterCell(view, { ...cell, row: cell.row + 1 });
       else {
         const end = cell.table + state.doc.nodeAt(cell.table)!.nodeSize;
-        const after = state.doc.nodeAt(end);
-        const tr = state.tr;
-        if (after?.type.name !== "paragraph" || after.content.size)
-          tr.insert(end, schema.nodes.paragraph.create());
-        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView());
+        view.dispatch(lineAfter(state.tr, end));
       }
+      return true;
+    }
+  }
+
+  // Enter on a second blank line is done with the code.
+  if (key === "Enter" && plain && selection.empty && parent.type.name === "code_block") {
+    const at = $from.parentOffset;
+    if (at === parent.content.size && parent.textContent.endsWith("\n\n")) {
+      const tr = state.tr.delete($from.pos - 2, $from.pos);
+      view.dispatch(lineAfter(tr, tr.mapping.map($from.after())));
       return true;
     }
   }

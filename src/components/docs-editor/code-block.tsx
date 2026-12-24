@@ -18,6 +18,8 @@ export const codeView = (widgets: Widgets) =>
     const part = document.createElement("div");
     part.className = "docs-code-head";
     const pre = document.createElement("pre");
+    // Besides the red lines, this keeps a Mac from making the quotes in it curly.
+    pre.spellcheck = false;
     const text = document.createElement("code");
     pre.append(text);
     dom.append(part, pre);

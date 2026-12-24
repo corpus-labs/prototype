@@ -16,6 +16,9 @@ import {
   bulletListSchema,
   commonmark,
   headingSchema,
+  inlineCodeAttr,
+  inlineCodeInputRule,
+  inlineCodeSchema,
   insertHrInputRule,
   linkSchema,
   orderedListSchema,
@@ -28,6 +31,7 @@ import {
   tableCellSchema,
   tableHeaderSchema,
 } from "@milkdown/preset-gfm";
+import { markRule } from "@milkdown/prose";
 import { InputRule } from "@milkdown/prose/inputrules";
 import { Fragment, type Node } from "@milkdown/prose/model";
 import { TextSelection } from "@milkdown/prose/state";
@@ -171,7 +175,31 @@ const divider = $inputRule(
     }),
 );
 
-const replaced: MilkdownPlugin[] = [...remarkPreserveEmptyLinePlugin, insertHrInputRule];
+/** What a Mac made of the quotes and dashes somebody typed, the way code needs them. */
+const straight = (text: string) =>
+  text
+    .replace(/[\u201c\u201d]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\u2014/g, "--");
+
+/** `code`, which was ordinary text until its second backtick, so Safari may have changed it. */
+const inlineCode = $inputRule((ctx) =>
+  markRule(/(?:`)([^`]+)(?:`)$/, inlineCodeSchema.type(ctx), {
+    beforeDispatch: ({ match, start, tr }) => {
+      const typed = match[1];
+      const code = straight(typed);
+      const mark = inlineCodeSchema.type(ctx).create();
+      if (code !== typed)
+        tr.replaceWith(start, start + typed.length, mark.type.schema.text(code, [mark]));
+    },
+  }),
+);
+
+const replaced: MilkdownPlugin[] = [
+  ...remarkPreserveEmptyLinePlugin,
+  insertHrInputRule,
+  inlineCodeInputRule,
+];
 const plainCommonmark = commonmark.filter((plugin) => !replaced.includes(plugin));
 
 export type DocsEditorOptions = {
@@ -215,6 +243,7 @@ export function createDocsEditor({
           spellcheck: "true",
         },
       }));
+      ctx.set(inlineCodeAttr.key, () => ({ spellcheck: "false" }));
       // The line shown where a dragged block would land.
       ctx.set(dropIndicatorConfig.key, {
         width: 2,
@@ -231,6 +260,7 @@ export function createDocsEditor({
     .use(cells.flat())
     .use(link)
     .use(divider)
+    .use(inlineCode)
     .use(callout)
     .use(mdx ? mdxBlocks : [])
     .use(history)

@@ -214,7 +214,9 @@ describe("adding blocks", () => {
     ["three stars and a space", "x\n", "*** two", "---\n\ntwo\n"],
     // There's no room for a divider in here, so they stay what was typed.
     ["dashes in a list", "- x\n", "---two", "- \\---two\n"],
-  ])("makes a divider from typing: %s", async (_what, before, typed, after) => {
+    // A Mac makes quotes curly while they're still ordinary text.
+    ["quotes in code", "x\n", "“so” `a=“b” \u2014c` “it is”", '“so” `a="b" --c` “it is”\n'],
+  ])("makes what was typed into Markdown: %s", async (_what, before, typed, after) => {
     const { view, read } = await open(before);
     const at = before.startsWith("-") ? 3 : 1;
     view.dispatch(view.state.tr.delete(at, at + 1));

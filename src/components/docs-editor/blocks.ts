@@ -44,6 +44,14 @@ export function depthOf($pos: ResolvedPos, ...names: string[]) {
   return 0;
 }
 
+/** Puts the cursor on an empty line after the block that ends at `end`, making one if it has to. */
+export function lineAfter(tr: Transaction, end: number) {
+  const next = tr.doc.resolve(end).nodeAfter;
+  if (next?.type.name !== "paragraph" || next.content.size)
+    tr.insert(end, tr.doc.type.schema.nodes.paragraph.create());
+  return tr.setSelection(TextSelection.create(tr.doc, end + 1)).scrollIntoView();
+}
+
 /** The block the selection is in: the nearest list item, otherwise the whole top-level block. */
 export function blockAround(state: EditorState): BlockSpot | null {
   const { selection } = state;
@@ -419,12 +427,10 @@ export function insertBlock(view: EditorView, node: Node) {
     ? state.tr.replaceWith(start, $from.after(), node)
     : state.tr.insert(start, node);
   const end = start + node.nodeSize;
-  const typable = node.isTextblock || node.type.name === "table" || node.type.name === "callout";
   // Under a divider the next thing is somebody's heading, which isn't a place to carry on.
-  const next = tr.doc.resolve(end).nodeAfter;
-  const line = next?.type.name === "paragraph" && !next.content.size;
-  if (!next || (node.type.name === "hr" && !line))
-    tr.insert(end, state.schema.nodes.paragraph.create());
+  if (node.type.name === "hr") return view.dispatch(lineAfter(tr, end));
+  const typable = node.isTextblock || node.type.name === "table" || node.type.name === "callout";
+  if (!tr.doc.resolve(end).nodeAfter) tr.insert(end, state.schema.nodes.paragraph.create());
   tr.setSelection(Selection.near(tr.doc.resolve(typable ? start + 1 : end + 1)));
   view.dispatch(tr.scrollIntoView());
 }
