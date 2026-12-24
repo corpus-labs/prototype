@@ -372,6 +372,17 @@ export function dropBlock(view: EditorView, spot: BlockSpot, at: number): boolea
   return true;
 }
 
+/**
+ * Gives the text its cursor back after something was chosen from a menu. The item that was
+ * clicked holds on to the focus until the menu is gone, so this waits for that.
+ */
+export function backToText(view: EditorView) {
+  view.focus();
+  requestAnimationFrame(() => {
+    if (!view.isDestroyed) view.focus();
+  });
+}
+
 /** An empty line after a block, for the gutter's plus. In a list it's another item. */
 export function addAfter(view: EditorView, { pos, node }: BlockSpot): number {
   const { paragraph, list_item } = view.state.schema.nodes;

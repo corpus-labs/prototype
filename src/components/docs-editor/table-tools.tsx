@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
+import { backToText } from "./blocks";
 import {
   AlignCenterIcon,
   AlignLeftIcon,
@@ -171,7 +172,7 @@ export function TableTools({
     run(view, place);
     setOpen(false);
     setPlace(null);
-    view.focus();
+    backToText(view);
   };
   const handle =
     "absolute z-20 flex items-center justify-center rounded-full border bg-background text-muted-foreground shadow-xs transition-colors outline-none hover:bg-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-foreground data-popup-open:text-background";

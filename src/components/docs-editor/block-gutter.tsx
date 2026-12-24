@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 
 import {
   allBlocks,
+  backToText,
   canMove,
   deleteBlock,
   dropBlock,
@@ -172,6 +173,9 @@ export function BlockGutter({
   // While the menu is open or a block is being dragged, the gutter stays with its block.
   const held = React.useRef(false);
   held.current = open || !!line;
+  // A drag that's still going when the page changes ends with it.
+  const letGo = React.useRef(() => {});
+  React.useEffect(() => () => letGo.current(), []);
 
   React.useEffect(() => {
     let frame = 0;
@@ -225,7 +229,7 @@ export function BlockGutter({
     openMenu(false);
     if (now) run(now);
     setPlace(null);
-    view.focus();
+    backToText(view);
   };
 
   const press = (event: React.PointerEvent<HTMLButtonElement>) => {
@@ -292,6 +296,7 @@ export function BlockGutter({
       window.removeEventListener("pointercancel", cancel);
       window.removeEventListener("keydown", escape, true);
       cancelAnimationFrame(frame);
+      letGo.current = () => {};
       document.body.style.cursor = "";
       setLine(null);
       if (!ghost) {
@@ -299,6 +304,7 @@ export function BlockGutter({
         return;
       }
       ghost.remove();
+      if (view.isDestroyed) return;
       markBlock(view, null);
       setPlace(null);
       if (drop && target) dropBlock(view, now, target.at);
@@ -306,6 +312,7 @@ export function BlockGutter({
     };
     const release = () => stop(true);
     const cancel = () => stop(false);
+    letGo.current = cancel;
     const escape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       e.preventDefault();
