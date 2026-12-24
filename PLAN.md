@@ -42,7 +42,7 @@ Turn the sample data into a real content repo, and build the code that reads it.
 - [ ] `npm run dev` starts Vite and the server together. Vite proxies `/api`, `/mcp`, `/llms.txt`, and `*.md` to the server.
 - [ ] Move the formatters from `src/lib/agent-format.ts` into `core/format/` and rewrite them against ComponentSpec and DocBlock. Add snapshot tests for Button and one guideline. Compare against the prototype's output first, and keep only intentional differences.
 - [ ] In the web app, replace imports from `src/data/workspace.ts` with data fetching. Ask before adding TanStack Query. The store keeps UI preferences only.
-- [ ] The People view renders DocBlocks, replacing `src/lib/mdx-lite.tsx`. The Agents view calls the same core formatter the server uses.
+- [ ] The People view renders DocBlocks, replacing `src/lib/mdx-lite.ts`. The Agents view calls the same core formatter the server uses.
 - [ ] Previews stay hand-drawn in `charged-ui.tsx` for now (see Open questions).
 - [ ] Optional: switch from hash routes to path routes now that a server can serve the app.
 

@@ -25,7 +25,7 @@ npm run typecheck
 
 - `src/data/workspace.ts`: sample content (components, tokens, guidelines, agent questions)
 - `src/lib/agent-format.ts`: turns the same source into agent payloads (Markdown, JSON, llms.txt, token exports, usage checks)
-- `src/lib/mdx-lite.tsx`: the small MDX dialect pages are written in
+- `src/lib/mdx-lite.ts`: the small MDX dialect pages are written in
 - `src/pages/*`: one file per screen
 - `src/components/charged-ui.tsx`: previews of the documented design system, scoped to its own tokens
 
