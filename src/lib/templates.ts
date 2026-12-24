@@ -2,7 +2,7 @@
 // still be missing. Each is in the house style, and short enough that nobody deletes much.
 import type { Part, Template } from "@/components/written-page";
 import { newPair } from "@/components/docs-editor/mdx-source";
-import { starterPreview } from "@/lib/component-docs";
+import { sampleLine } from "@/lib/preview-props";
 
 export const DOC_TEMPLATES: Template[] = [
   {
@@ -96,7 +96,7 @@ export const componentParts = (id: string): Part[] => [
   {
     name: "Examples",
     about: "A do and a don’t, side by side",
-    body: `## Do and don’t\n\n${newPair(starterPreview(id)).join("\n\n")}\n`,
+    body: `## Do and don’t\n\n${newPair(sampleLine(id)).join("\n\n")}\n`,
     before: ["accessibility"],
   },
   {

@@ -218,6 +218,8 @@ export function DocsEditor({
   label?: string;
   className?: string;
 }) {
+  /** The component a design system page is about, which its examples start with. */
+  const about = pagePath.match(/^docs\/components\/(.+)\.mdx$/)?.[1];
   const host = React.useRef<HTMLDivElement>(null);
   const editor = React.useRef<Editor | null>(null);
   const [view, setView] = React.useState<EditorView | null>(null);
@@ -351,7 +353,7 @@ export function DocsEditor({
         words: "rule line separator hr",
         run: (v) => insertBlock(v, v.state.schema.nodes.hr.create()),
       },
-      ...(mdx ? mdxItems(path.match(/^docs\/components\/(.+)\.mdx$/)?.[1]) : []),
+      ...(mdx ? mdxItems(about) : []),
     ];
     if (!query) return blocks;
     // Once something is typed the best match leads, whatever group it's from.
@@ -807,7 +809,7 @@ export function DocsEditor({
               ) : part.kind === "callout" ? (
                 <CalloutTonePicker widget={part} view={view} />
               ) : (
-                <MdxCard widget={part} view={view} onLeaveTop={onLeaveTop} />
+                <MdxCard widget={part} view={view} about={about} onLeaveTop={onLeaveTop} />
               ),
               part.dom,
               part.id,

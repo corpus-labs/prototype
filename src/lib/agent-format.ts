@@ -8,6 +8,7 @@ import {
   type DocsProject,
 } from "@/data/workspace";
 import { parseMdx, slug } from "@/lib/mdx-lite";
+import { componentOf, includeSnippet } from "@/lib/preview-props";
 import { readField, splitFrontmatter } from "@core/markdown/frontmatter";
 import { parseMarkdown, plainText } from "@core/markdown/parse";
 
@@ -20,13 +21,6 @@ export type Line = {
 export type Ctx = { resolved: string[] };
 
 const tokenValue = (id: string) => tokens.find((t) => t.id === id)?.value ?? "";
-
-export function includeSnippet(machine: string, args: Record<string, string>) {
-  const parts = Object.entries(args).map(([k, v]) => `${k}: '${v}'`);
-  // No arguments means no empty `{  }` either.
-  if (!parts.length) return `{{ include('${machine}') }}`;
-  return `{{ include('${machine}', { ${parts.join(", ")} }) }}`;
-}
 
 /**
  * Every rule for a component, in the order agents receive them in Markdown. People see the
@@ -185,8 +179,8 @@ function mdxLines(source: string, key: string): Line[] {
         break;
       case "preview": {
         const { component, ...rest } = b.attrs;
-        const c = components.find((x) => x.id === component);
-        add(includeSnippet(c?.machine ?? `charged_ui:${component}`, rest), "code");
+        const c = componentOf(component);
+        add(includeSnippet(c?.machine ?? `charged_ui:${component}`, rest, c?.props), "code");
         break;
       }
       case "callout":

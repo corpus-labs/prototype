@@ -24,21 +24,21 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { starterPreview } from "@/lib/component-docs";
 import { languageLabel } from "@/lib/highlight";
+import { isMod } from "@/lib/keys";
 import { parseMdx } from "@/lib/mdx-lite";
+import { sampleLine, twigForLines } from "@/lib/preview-props";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { CALLOUT_TONES } from "@core/markdown/callouts";
 
-import { isMod } from "@/lib/keys";
-
 import { addAfter, deleteBlock, insertBlock } from "./blocks";
 import { selectBlock, stepFrom } from "./editor-keys";
-import { CheckIcon, CodeIcon, ImageIcon, MoreIcon, NoteIcon } from "./icons";
+import { AdjustIcon, CheckIcon, ImageIcon, MoreIcon, NoteIcon } from "./icons";
 import { mdxSources } from "./mdx-node";
 import {
   captionText,
@@ -51,6 +51,7 @@ import {
   type Example,
 } from "./mdx-source";
 import type { MenuItem } from "./menus";
+import { MONO, PreviewEditor } from "./preview-editor";
 import type { Widget, Widgets } from "./widgets";
 
 // Set right before a block is added, so its card opens with the cursor in its first field.
@@ -97,7 +98,7 @@ export const mdxItems = (component = ""): MenuItem[] => [
     group: "Guidance",
     icon: CheckIcon,
     words: "dont example good bad right wrong avoid pair compare",
-    run: insert(newPair(starterPreview(component))),
+    run: insert(newPair(sampleLine(component))),
   },
   {
     id: "mdx-preview",
@@ -105,7 +106,7 @@ export const mdxItems = (component = ""): MenuItem[] => [
     group: "Guidance",
     icon: ImageIcon,
     words: "live rendering example demo",
-    run: insert([starterPreview(component) || starterPreview("button")]),
+    run: insert([sampleLine(component) || sampleLine("button")]),
   },
   {
     id: "mdx-callout",
@@ -234,48 +235,57 @@ function Tools({ children }: { children: React.ReactNode }) {
   );
 }
 
-const MONO = "min-h-16 font-mono text-[12.5px] leading-5 md:text-[12.5px]";
-
-/** What an example shows and the code under it. The picture changes as it's typed. */
+/** What an example shows, and the code under it. The picture changes as they do. */
 function PicturePopover({
+  view,
   previews,
+  about,
+  fresh,
   code,
   onPreviews,
   onCode,
 }: {
+  view: EditorView;
   previews: string;
+  about?: string;
+  /** Just added, so it's the first thing to set. */
+  fresh?: boolean;
   code?: { text: string; lang: string };
   onPreviews: (lines: string) => void;
+  /** Left out for a preview on its own, which has no code. */
   onCode?: (code: string, lang: string) => void;
 }) {
   const [open, setOpen] = React.useState(false);
-  // What's typed stays as typed, finished or not. The picture waits for lines that are whole.
-  const start = { previews, code: code?.text ?? "", lang: code?.lang ?? "" };
-  const [draft, setDraft] = React.useState(start);
   const button = React.useRef<HTMLButtonElement>(null);
+  const popup = React.useRef<HTMLDivElement>(null);
   // It opens under the picture it changes, and in line with it.
   const [place, setPlace] = React.useState({ below: 6, shift: 0, align: "end" as "start" | "end" });
-  const { unfinished } = previewLines(draft.previews);
-  const label = onCode ? "Edit the preview and code" : "Edit the preview";
+  const measure = () => {
+    const frame = button.current?.closest("figure, [data-picture]");
+    const card = button.current?.closest(".docs-mdx-card")?.getBoundingClientRect();
+    if (!button.current || !frame || !card) return;
+    const from = button.current.getBoundingClientRect();
+    const box = frame.getBoundingClientRect();
+    const picture = frame.matches("[data-picture]") ? frame.firstElementChild : null;
+    const right = box.left > card.left + 40 || box.width > 500;
+    setPlace({
+      below: picture ? picture.getBoundingClientRect().bottom - from.bottom + 8 : 6,
+      shift: right ? from.right - box.right : box.left - from.left,
+      align: right ? "end" : "start",
+    });
+  };
+  React.useEffect(() => {
+    if (!fresh) return;
+    measure();
+    setOpen(true);
+    // Only as it's added.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
-        if (next) {
-          setDraft(start);
-          const frame = button.current?.closest("figure, [data-picture]");
-          const card = button.current?.closest(".docs-mdx-card")?.getBoundingClientRect();
-          if (!button.current || !frame || !card) return;
-          const from = button.current.getBoundingClientRect();
-          const box = frame.getBoundingClientRect();
-          const picture = frame.matches("[data-picture]") ? frame.firstElementChild : null;
-          const right = box.left > card.left + 40 || box.width > 500;
-          setPlace({
-            below: picture ? picture.getBoundingClientRect().bottom - from.bottom + 8 : 6,
-            shift: right ? from.right - box.right : box.left - from.left,
-            align: right ? "end" : "start",
-          });
-        }
+        if (next) measure();
         setOpen(next);
       }}
     >
@@ -283,68 +293,100 @@ function PicturePopover({
         <TooltipTrigger
           render={
             <PopoverTrigger
-              render={<button ref={button} type="button" aria-label={label} className={TOOL} />}
+              render={
+                <button
+                  ref={button}
+                  type="button"
+                  aria-label="Change what it shows"
+                  className={TOOL}
+                />
+              }
             />
           }
         >
-          <CodeIcon className="size-4" />
+          <AdjustIcon className="size-4" />
         </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
+        <TooltipContent>Change what it shows</TooltipContent>
       </Tooltip>
       <PopoverContent
+        ref={popup}
         align={place.align}
         alignOffset={place.shift}
         sideOffset={({ side }) => (side === "bottom" ? place.below : 6)}
-        className="w-[min(28rem,calc(100vw-2rem))] gap-4 p-4"
+        initialFocus={() =>
+          popup.current?.querySelector<HTMLElement>("[data-slot=input], textarea") ?? true
+        }
+        onKeyDown={(event) => {
+          // One history for the whole page, whatever changed.
+          if (!isMod(event.nativeEvent) || event.key.toLowerCase() !== "z") return;
+          event.preventDefault();
+          (event.shiftKey ? redo : undo)(view.state, view.dispatch);
+        }}
+        className="max-h-(--available-height) w-[min(26rem,calc(100vw-2rem))] gap-4 overflow-y-auto overscroll-contain p-4"
       >
-        <label className="grid gap-1.5">
-          <span className="text-[13px] font-medium">Preview</span>
-          <Textarea
-            value={draft.previews}
-            onChange={(e) => {
-              setDraft({ ...draft, previews: e.target.value });
-              const next = previewLines(e.target.value);
-              if (!next.unfinished.length) onPreviews(next.good.join("\n"));
-            }}
-            spellCheck={false}
-            placeholder={'<Preview component="button" label="Save" />'}
-            className={MONO}
-          />
-          <span className="text-xs text-muted-foreground" aria-live="polite">
-            {unfinished.length
-              ? `Line ${unfinished[0]} isn’t finished, so the picture is waiting for it.`
-              : "One line for each component it shows, with the component’s own props."}
-          </span>
-        </label>
-        {onCode && (
-          <label className="grid gap-1.5">
-            <span className="flex items-baseline justify-between text-[13px] font-medium">
-              Code
-              {code && (
-                <span className="font-normal text-muted-foreground">
-                  {languageLabel(code.lang)}
-                </span>
-              )}
-            </span>
-            <Textarea
-              value={draft.code}
-              onChange={(e) => {
-                setDraft({ ...draft, code: e.target.value });
-                const next = codeText(e.target.value, draft.lang);
-                onCode(next.code, next.lang);
-              }}
-              spellCheck={false}
-              placeholder="{{ include('…') }}"
-              className={MONO}
-            />
-          </label>
-        )}
+        <PreviewEditor
+          previews={previews}
+          about={about}
+          single={!onCode}
+          onChange={(next) => onPreviews(next)}
+        />
+        {onCode && <CodeField previews={previews} code={code} onCode={onCode} />}
       </PopoverContent>
     </Popover>
   );
 }
 
+/** The code people copy from an example. */
+function CodeField({
+  previews,
+  code = { text: "", lang: "" },
+  onCode,
+}: {
+  previews: string;
+  code?: { text: string; lang: string };
+  onCode: (code: string, lang: string) => void;
+}) {
+  const id = React.useId();
+  const [draft, setDraft] = React.useState({ typed: code.text, code: code.text });
+  if (draft.code !== code.text) setDraft({ typed: code.text, code: code.text });
+  const same = twigForLines(previews);
+  return (
+    <div className="grid gap-1.5 border-t pt-3.5">
+      <div className="flex items-baseline justify-between text-[13px]">
+        <Label htmlFor={id} className="text-[13px] font-medium">
+          Code
+        </Label>
+        {same && same !== code.text ? (
+          <button
+            type="button"
+            onClick={() => onCode(same, "twig")}
+            className="cursor-pointer rounded-sm text-muted-foreground underline-offset-4 outline-none transition-colors hover:text-foreground hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            Write it from the preview
+          </button>
+        ) : (
+          code.text && <span className="text-muted-foreground">{languageLabel(code.lang)}</span>
+        )}
+      </div>
+      <Textarea
+        id={id}
+        value={draft.typed}
+        onChange={(e) => {
+          const next = codeText(e.target.value, code.lang);
+          setDraft({ typed: e.target.value, code: next.code });
+          onCode(next.code, next.lang);
+        }}
+        spellCheck={false}
+        placeholder="{{ include('…') }}"
+        className={MONO}
+      />
+    </div>
+  );
+}
+
 function ExampleSide({
+  view,
+  about,
   source,
   fresh,
   alone,
@@ -354,6 +396,8 @@ function ExampleSide({
   onTurn,
   onKeyDown,
 }: {
+  view: EditorView;
+  about?: string;
   source: string;
   fresh?: boolean;
   /** Without the other side of a pair. */
@@ -398,9 +442,18 @@ function ExampleSide({
       tools={
         <Tools>
           <PicturePopover
+            view={view}
             previews={parts.previews}
+            about={about}
             code={code}
-            onPreviews={(next) => change({ previews: next })}
+            onPreviews={(next) =>
+              // Code that says the same as the preview goes on saying the same.
+              change({
+                previews: next,
+                ...(parts.code &&
+                  parts.code === twigForLines(parts.previews) && { code: twigForLines(next) }),
+              })
+            }
             onCode={(next, lang) => change({ code: next, lang })}
           />
           <DropdownMenu>
@@ -540,7 +593,17 @@ function CalloutSide({
   );
 }
 
-function PreviewSide({ source, onChange }: { source: string; onChange: (source: string) => void }) {
+function PreviewSide({
+  view,
+  source,
+  fresh,
+  onChange,
+}: {
+  view: EditorView;
+  source: string;
+  fresh?: boolean;
+  onChange: (source: string) => void;
+}) {
   const { dark } = useStore();
   const b = parseMdx(source).find((x) => x.t === "preview");
   return (
@@ -551,10 +614,7 @@ function PreviewSide({ source, onChange }: { source: string; onChange: (source: 
         className="min-h-40 rounded-xl p-8"
       />
       <Tools>
-        <PicturePopover
-          previews={source}
-          onPreviews={(next) => next && onChange(next.split("\n")[0])}
-        />
+        <PicturePopover view={view} previews={source} fresh={fresh} onPreviews={onChange} />
       </Tools>
     </div>
   );
@@ -563,10 +623,13 @@ function PreviewSide({ source, onChange }: { source: string; onChange: (source: 
 export function MdxCard({
   widget,
   view,
+  about,
   onLeaveTop,
 }: {
   widget: Widget;
   view: EditorView;
+  /** The component this page is about. */
+  about?: string;
   /** ↑ from the first field, with nothing above it. */
   onLeaveTop?: () => void;
 }) {
@@ -593,7 +656,14 @@ export function MdxCard({
       />
     );
   if (/^<Preview\b/.test(first))
-    return <PreviewSide source={first} onChange={(next) => write([next])} />;
+    return (
+      <PreviewSide
+        view={view}
+        source={first}
+        fresh={widget.fresh}
+        onChange={(next) => write([next])}
+      />
+    );
   const enter = (side: "do" | "dont") =>
     window.setTimeout(() =>
       widget.dom.querySelector<HTMLElement>(`[data-side=${side}] textarea`)?.focus(),
@@ -604,6 +674,8 @@ export function MdxCard({
     return (
       <ExampleSide
         key={good ? "do" : "dont"}
+        view={view}
+        about={about}
         source={source}
         fresh={widget.fresh && i === 0}
         alone={sources.length === 1}

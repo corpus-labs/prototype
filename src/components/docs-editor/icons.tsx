@@ -3,6 +3,7 @@
 // Heroicons has no heading glyphs, so those are an H at the size of the heading.
 import * as React from "react";
 import {
+  AdjustmentsHorizontalIcon,
   ArrowDownIcon as HeroArrowDown,
   ArrowLeftIcon as HeroArrowLeft,
   ArrowRightIcon as HeroArrowRight,
@@ -83,6 +84,7 @@ export const QuoteIcon: EditorIcon = ChatBubbleBottomCenterTextIcon;
 export const DividerIcon: EditorIcon = HeroMinus;
 export const TableIcon: EditorIcon = TableCellsIcon;
 export const ImageIcon: EditorIcon = PhotoIcon;
+export const AdjustIcon: EditorIcon = AdjustmentsHorizontalIcon;
 export const PlusIcon: EditorIcon = HeroPlus;
 export const UndoIcon: EditorIcon = ArrowUturnLeftIcon;
 export const RedoIcon: EditorIcon = ArrowUturnRightIcon;

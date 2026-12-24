@@ -12,16 +12,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -30,9 +20,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "@/components/ui/toast";
-import { CButton, ComponentThumb, CuiScope, type CButtonProps } from "@/components/charged-ui";
+import { ComponentThumb, CuiScope, PreviewOf } from "@/components/charged-ui";
 import {
   CodeBlock,
   DocSection,
@@ -46,13 +35,15 @@ import {
   useViewMode,
 } from "@/components/common";
 import { PageMark } from "@/components/petals";
+import { PropControls, PropPanel } from "@/components/prop-controls";
 import { Missing, WrittenPage, type Part } from "@/components/written-page";
 import { components, tokens, type ComponentDoc } from "@/data/workspace";
-import { componentJSON, componentLines, includeSnippet } from "@/lib/agent-format";
+import { componentJSON, componentLines } from "@/lib/agent-format";
 import { PAGE_PARTS, partsOf, useComponentDocs, withWritten } from "@/lib/component-docs";
 import { useDesignTargets } from "@/lib/link-targets";
 import { joinFrontmatter, splitFrontmatter } from "@core/markdown/frontmatter";
 import { outline, type Heading } from "@core/markdown/outline";
+import { sampleAttrs, twigFor, type Attrs } from "@/lib/preview-props";
 import { navigate } from "@/lib/router";
 import { SAMPLE_FILES, newComponentFront, useStore } from "@/lib/store";
 import { componentParts } from "@/lib/templates";
@@ -303,41 +294,23 @@ export function ComponentsIndex() {
   );
 }
 
-function twigFor(
-  p: Required<Pick<CButtonProps, "variant" | "size" | "label">> & {
-    icon: boolean;
-    disabled: boolean;
-    loading: boolean;
-  },
-) {
-  const args: Record<string, string> = {};
-  if (p.variant !== "secondary") args.variant = p.variant;
-  if (p.size !== "md") args.size = p.size;
-  args.label = p.label;
-  if (p.icon) args.icon = "plus";
-  let s = includeSnippet("charged_ui:button", args);
-  const flags = [p.disabled && "disabled: true", p.loading && "loading: true"].filter(Boolean);
-  if (flags.length) s = s.replace(" }) }}", `, ${flags.join(", ")} }) }}`);
-  return s;
-}
-
-function htmlFor(p: {
-  variant: string;
-  size: string;
-  label: string;
-  icon: boolean;
-  disabled: boolean;
-  loading: boolean;
-}) {
-  const attrs = [`class="c-button c-button--${p.variant} c-button--${p.size}"`, `type="button"`];
-  if (p.loading) attrs.push(`aria-busy="true"`);
-  if (p.disabled) attrs.push("disabled");
-  const icon = p.loading
-    ? `\n  <span class="c-spinner" aria-hidden="true"></span>`
-    : p.icon
-      ? `\n  <svg class="c-icon" aria-hidden="true"><use href="#plus"></use></svg>`
-      : "";
-  return `<button ${attrs.join(" ")}>${icon}${icon ? "\n  " : ""}${p.label}${icon ? "\n" : ""}</button>`;
+/** The HTML a Button renders, for the pages that aren't Drupal's. */
+function buttonHTML(attrs: Attrs) {
+  const on = (name: string) => attrs[name] !== undefined && attrs[name] !== "false";
+  const tag = attrs.href ? "a" : "button";
+  const classes = `c-button c-button--${attrs.variant ?? "secondary"} c-button--${attrs.size ?? "md"}`;
+  const written = [`class="${classes}"`, attrs.href ? `href="${attrs.href}"` : `type="button"`];
+  if (on("loading")) written.push(`aria-busy="true"`);
+  if (on("disabled")) written.push("disabled");
+  const icon = on("loading")
+    ? `<span class="c-spinner" aria-hidden="true"></span>`
+    : on("icon") && `<svg class="c-icon" aria-hidden="true"><use href="#plus"></use></svg>`;
+  const inside = [icon, attrs.label ?? ""].filter(Boolean);
+  if (attrs.icon_position === "end") inside.reverse();
+  const open = `<${tag} ${written.join(" ")}>`;
+  return inside.length < 2
+    ? `${open}${inside.join("")}</${tag}>`
+    : [open, ...inside.map((line) => `  ${line}`), `</${tag}>`].join("\n");
 }
 
 /** A preview follows the app theme until someone flips it. */
@@ -391,9 +364,7 @@ function PreviewFrame({
           {children}
         </CuiScope>
         {controls && (
-          <div className="grid content-start gap-4 border-t p-4 lg:border-t-0 lg:border-l">
-            {controls}
-          </div>
+          <PropPanel className="border-t p-4 lg:border-t-0 lg:border-l">{controls}</PropPanel>
         )}
       </div>
       {code}
@@ -401,150 +372,62 @@ function PreviewFrame({
   );
 }
 
-const VARIANTS = (["primary", "secondary", "ghost", "danger"] as const).map((v) => ({
-  value: v,
-  label: v,
-}));
+/** The rules for a Button's label, checked as it's typed. */
+function labelProblem(name: string, label: string) {
+  if (name !== "label") return;
+  if (/^(click here|submit|ok|go)$/i.test(label.trim()))
+    return "Breaks a rule: say what happens, like “Save changes”.";
+  if (label.trim().split(/\s+/).length > 3) return "Breaks a rule: three words or fewer.";
+}
 
-/** Prop names are literal code, so the controls label them in mono. */
-const PROP_LABEL = "font-mono text-xs font-normal text-muted-foreground";
-
-function ButtonPlayground() {
+/** The component as it is, with every prop its schema lists to try, and the code for it. */
+function Playground({ c }: { c: ComponentDoc }) {
   const [canvasDark, setCanvasDark] = useCanvasTheme();
-  const [variant, setVariant] = React.useState<NonNullable<CButtonProps["variant"]>>("primary");
-  const [size, setSize] = React.useState<NonNullable<CButtonProps["size"]>>("md");
-  const [label, setLabel] = React.useState("Save changes");
-  const [icon, setIcon] = React.useState(false);
-  const [disabled, setDisabled] = React.useState(false);
-  const [loading, setLoading] = React.useState(false);
+  const [attrs, setAttrs] = React.useState(() => sampleAttrs(c.id));
   const [lang, setLang] = React.useState("Twig");
-  const state = { variant, size, label: label || "Button", icon, disabled, loading };
-  const labelWords = label.trim().split(/\s+/).filter(Boolean).length;
-  const vague = /^(click here|submit|ok|go)$/i.test(label.trim());
-
+  const isButton = c.id === "button";
   return (
     <PreviewFrame
       dark={canvasDark}
       onDarkChange={setCanvasDark}
       controls={
-        <>
-          <div className="grid gap-1.5">
-            <Label className={PROP_LABEL}>variant</Label>
-            <Select
-              items={VARIANTS}
-              value={variant}
-              onValueChange={(v) => v && setVariant(v as typeof variant)}
-            >
-              <SelectTrigger className="w-full font-mono text-xs" aria-label="variant">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {VARIANTS.map((v) => (
-                  <SelectItem key={v.value} value={v.value} className="font-mono text-xs">
-                    {v.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-1.5">
-            <Label className={PROP_LABEL}>size</Label>
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              value={[size]}
-              onValueChange={(v: string[]) => v[0] && setSize(v[0] as typeof size)}
-              className="w-full"
-            >
-              {(["sm", "md", "lg"] as const).map((v) => (
-                <ToggleGroupItem key={v} value={v} className="flex-1 font-mono text-xs">
-                  {v}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="pg-label" className={PROP_LABEL}>
-              label
-            </Label>
-            <Input
-              id="pg-label"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              aria-invalid={vague || labelWords > 3 || undefined}
-            />
-            {(vague || labelWords > 3) && (
-              <p className="text-xs text-bad">
-                {vague
-                  ? "Breaks a rule: say what happens, like “Save changes”."
-                  : "Breaks a rule: three words or fewer."}
-              </p>
-            )}
-          </div>
-          <div className="grid gap-2.5">
-            {(
-              [
-                ["icon", icon, setIcon],
-                ["disabled", disabled, setDisabled],
-                ["loading", loading, setLoading],
-              ] as const
-            ).map(([name, value, set]) => (
-              <div key={name} className="flex items-center justify-between">
-                <Label htmlFor={`pg-${name}`} className={PROP_LABEL}>
-                  {name}
-                </Label>
-                <Switch
-                  id={`pg-${name}`}
-                  size="sm"
-                  checked={value}
-                  onCheckedChange={(v: boolean) => set(v)}
-                />
-              </div>
-            ))}
-          </div>
-        </>
+        <PropControls
+          component={c}
+          attrs={attrs}
+          onChange={setAttrs}
+          check={isButton ? labelProblem : undefined}
+        />
       }
       code={
         <FramedCode
-          code={lang === "Twig" ? twigFor(state) : htmlFor(state)}
+          code={isButton && lang === "HTML" ? buttonHTML(attrs) : twigFor(c, attrs)}
           header={
-            <SegmentedControl
-              value={lang}
-              onChange={setLang}
-              aria-label="Code language"
-              className="-ml-2"
-              options={[
-                { value: "Twig", label: "Twig" },
-                { value: "HTML", label: "HTML" },
-              ]}
-            />
+            isButton ? (
+              <SegmentedControl
+                value={lang}
+                onChange={setLang}
+                aria-label="Code language"
+                className="-ml-2"
+                options={[
+                  { value: "Twig", label: "Twig" },
+                  { value: "HTML", label: "HTML" },
+                ]}
+              />
+            ) : (
+              <span>Twig</span>
+            )
           }
           wrap
         />
       }
     >
-      <CButton {...state} />
-    </PreviewFrame>
-  );
-}
-
-function StaticPreview({ c }: { c: ComponentDoc }) {
-  const [canvasDark, setCanvasDark] = useCanvasTheme();
-  const variant = c.props.find((p) => p.name === "variant" || p.name === "tone");
-  const label = c.props.find(
-    (p) => p.name === "label" || p.name === "title" || p.name === "heading",
-  );
-  const args: Record<string, string> = {};
-  if (variant) args[variant.name] = variant.type.split(" | ")[0];
-  if (label) args[label.name] = "Example";
-  return (
-    <PreviewFrame
-      dark={canvasDark}
-      onDarkChange={setCanvasDark}
-      code={<FramedCode code={includeSnippet(c.machine, args)} header={<span>Twig</span>} wrap />}
-    >
-      <div className={cn(c.status === "deprecated" && "opacity-60")}>
-        <ComponentThumb id={c.id} />
+      <div
+        className={cn(
+          "pointer-events-none flex w-full justify-center",
+          c.status === "deprecated" && "opacity-60",
+        )}
+      >
+        <PreviewOf attrs={{ ...attrs, component: c.id }} />
       </div>
     </PreviewFrame>
   );
@@ -607,7 +490,7 @@ function ComponentPeople({ c, written }: { c: ComponentDoc; written: React.React
   return (
     <div className="grid gap-14">
       <section id="sec-preview" className="scroll-mt-20">
-        {c.id === "button" ? <ButtonPlayground /> : <StaticPreview c={c} />}
+        <Playground key={c.id} c={c} />
       </section>
 
       <section aria-label="Written page" className="min-w-0">

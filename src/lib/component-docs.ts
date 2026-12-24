@@ -91,14 +91,6 @@ export function useComponentDocs(from: "saved" | "files" = "saved"): ComponentDo
   return components.map((c) => withWritten(c, source[c.id]));
 }
 
-/** A component as a new example first shows it: by name, wherever it has words on it. */
-export function starterPreview(id: string): string {
-  const c = components.find((x) => x.id === id);
-  if (!c) return "";
-  const words = c.props.find((p) => ["label", "title", "heading"].includes(p.name));
-  return `<Preview component="${id}"${words ? ` ${words.name}="${c.name}"` : ""} />`;
-}
-
 /** The four parts a component's page should have. Props come from the schema, so they're always there. */
 export const PAGE_PARTS = ["Props", "Rules", "Examples", "Accessibility"] as const;
 
