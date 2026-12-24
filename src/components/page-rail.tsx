@@ -194,7 +194,8 @@ export function OutlineTicks({ sections, className }: { sections: Heading[]; cla
   return (
     <nav
       aria-label="On this page"
-      className={cn("group/ticks fixed top-1/2 right-4 z-20 -translate-y-1/2", className)}
+      // Out to the edge of the window, which is easy to hit without aiming.
+      className={cn("group/ticks fixed top-1/2 right-0 z-20 -translate-y-1/2 pr-4", className)}
     >
       <ul
         aria-hidden
@@ -211,7 +212,7 @@ export function OutlineTicks({ sections, className }: { sections: Heading[]; cla
           />
         ))}
       </ul>
-      <div className="pointer-events-none absolute top-1/2 right-0 max-h-[70svh] w-60 -translate-y-1/2 translate-x-1 overflow-y-auto rounded-xl bg-popover p-4 opacity-0 shadow-lg ring-1 ring-foreground/10 transition duration-150 group-focus-within/ticks:pointer-events-auto group-focus-within/ticks:translate-x-0 group-focus-within/ticks:opacity-100 group-hover/ticks:pointer-events-auto group-hover/ticks:translate-x-0 group-hover/ticks:opacity-100">
+      <div className="pointer-events-none absolute top-1/2 right-4 max-h-[70svh] w-60 -translate-y-1/2 translate-x-1 overflow-y-auto rounded-xl bg-popover p-4 opacity-0 shadow-lg ring-1 ring-foreground/10 transition duration-150 group-focus-within/ticks:pointer-events-auto group-focus-within/ticks:translate-x-0 group-focus-within/ticks:opacity-100 group-hover/ticks:pointer-events-auto group-hover/ticks:translate-x-0 group-hover/ticks:opacity-100">
         <Contents sections={sections} active={active} onPick={jump} />
       </div>
     </nav>

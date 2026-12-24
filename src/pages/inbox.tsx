@@ -443,15 +443,15 @@ function Detail({
       </section>
 
       {/* Always in reach: the drafts run long, and this is the decision. */}
-      <footer className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] z-10 mt-auto pt-8 md:bottom-0">
+      <footer className="@container/foot sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom,0px))] z-10 mt-auto pt-8 md:bottom-0">
         <div className="flex flex-wrap items-center justify-between gap-x-8 gap-y-3 border-t bg-background/92 py-4 backdrop-blur-md">
-          <div className="flex gap-2 max-sm:flex-wrap">
+          <div className="flex flex-wrap gap-2">
             <Button onClick={add} disabled={landed || empty}>
-              {/* Phones fit the three buttons on one line only with the short name. */}
+              {/* A narrow column fits the three buttons on one line only with the short name. */}
               <span>
                 {landed ? "Added to " : "Add to "}
-                <span className="max-sm:hidden">{place.title}</span>
-                <span className="sm:hidden">page</span>
+                <span className="@max-[26rem]/foot:hidden">{place.title}</span>
+                <span className="@[26rem]/foot:hidden">page</span>
               </span>
             </Button>
             {draft ? (
