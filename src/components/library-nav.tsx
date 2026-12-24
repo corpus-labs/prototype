@@ -29,7 +29,7 @@ import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar";
 import { CorpusMark } from "@/components/corpus-logo";
 import { NewFolderDialog, NewPageItems } from "@/components/new-page";
 import { PageItems } from "@/components/page-items";
-import { KindMark } from "@/components/petals";
+import { ProjectIcon } from "@/components/project-icon";
 import { dirOf } from "@/data/handbook-pages";
 import { components, workspace, type ProjectKind } from "@/data/workspace";
 import { useInbox } from "@/lib/inbox";
@@ -48,7 +48,7 @@ type TreeNode = {
   label: string;
   /** Rows without a route are folders: clicking them opens or closes them. */
   route?: string;
-  /** Projects only. Their sign is the mark with one petal lit; pages and folders have none. */
+  /** Projects only. Each kind has its icon, and pages and folders have none. */
   kind?: ProjectKind;
   children?: TreeNode[];
   /** Open inbox items in this project. */
@@ -276,7 +276,7 @@ function takes(node: TreeNode, route: string | null) {
 }
 
 /**
- * One row. Projects carry their mark, and everything inside one hangs off a single rule
+ * One row. Projects carry their icon, and everything inside one hangs off a single rule
  * under it.
  */
 function TreeRow({ node, tree }: { node: TreeNode; tree: Tree }) {
@@ -291,7 +291,7 @@ function TreeRow({ node, tree }: { node: TreeNode; tree: Tree }) {
   const name = node.label || "Untitled";
   const label = (
     <>
-      {node.kind && <KindMark kind={node.kind} className="size-4" />}
+      {node.kind && <ProjectIcon kind={node.kind} />}
       <span className={cn("truncate", !node.label && "text-muted-foreground")}>{name}</span>
     </>
   );

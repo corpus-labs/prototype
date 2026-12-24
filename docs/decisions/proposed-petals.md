@@ -1,6 +1,6 @@
 # Proposed: petals, and a landing page that is its own demo
 
-Status: proposed, on the `reimagine` branch. An exploration for the owner to accept or reject. Updated December 24, 2026: the owner found the petals in the inbox odd, so petals now draw a project and its pages, and nothing else.
+Status: proposed, on the `reimagine` branch. An exploration for the owner to accept or reject. Updated December 24, 2026: the owner found small petals odd in the inbox and hard to recognize in the closed sidebar. In the app, petals now draw a project and its pages, and nothing else.
 
 The mark is one circle laid over four that touch. Each petal is what the middle circle shares with one of the others. This takes that shape and gives it one meaning, so the look comes from structure. Geist, the neutral chrome, and the palettes stay as they were.
 
@@ -9,9 +9,11 @@ The mark is one circle laid over four that touch. Each petal is what the middle 
 - Filled means it's there. An outline means not yet.
 - A project's map draws each page as a filled petal and each question no page answers as an outline. It heads every project's home, and Projects draws all of them at one scale. Projects loses its grid and rows switch.
 - A component page is a whole mark once its props, rules, examples, and accessibility notes are written.
-- A project's kind is the mark with one petal lit: AI memory, help center, docs, or design system.
+- On the landing page, each of the four jobs is the mark with one petal lit: AI memory, support answers, docs and help center, or design systems.
 
-Two uses were tried and dropped. Asks were counted in petals, in groups of five, and the readers of a page were petals that emptied while an edit wasn't committed. On their own and that small they read as stray crescents, and nobody counts to fourteen in shapes. Asks are now a number, and readers are their own logos with a sentence saying whether they have the latest words.
+Three uses were tried and dropped. Asks were counted in petals, in groups of five, and the readers of a page were petals that emptied while an edit wasn't committed. On their own and that small they read as stray crescents, and nobody counts to fourteen in shapes. Asks are now a number, and readers are their own logos with a sentence saying whether they have the latest words.
+
+The third was a project's kind, as the mark with one petal lit beside its name in the sidebar and in search. At that size the petals look alike, and with the sidebar closed there was no name to go by. Each kind now has an ordinary icon: shapes for a design system, an open book for docs, and a lifebuoy for a help center (`src/components/project-icon.tsx`).
 
 ## In the app
 

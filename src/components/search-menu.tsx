@@ -2,7 +2,6 @@
 // Corpus can do. Before anything is typed it's the pages you were last on.
 import * as React from "react";
 import {
-  BookOpenIcon,
   ComponentIcon,
   CopyIcon,
   FileTextIcon,
@@ -32,7 +31,7 @@ import {
 import { Kbd } from "@/components/ui/kbd";
 import { toast } from "@/components/ui/toast";
 import { copyText } from "@/components/common";
-import { KindMark } from "@/components/petals";
+import { ProjectIcon } from "@/components/project-icon";
 import { showShortcuts } from "@/components/shortcuts";
 import { dirOf } from "@/data/handbook-pages";
 import { components, tokens, workspace } from "@/data/workspace";
@@ -76,7 +75,7 @@ function useFindable(): Findable[] {
         place: `${workspace.name}, Guidelines`,
         description: g.description,
         body: splitFrontmatter(g.text).body,
-        icon: BookOpenIcon,
+        icon: FileTextIcon,
       })),
       ...components.map((c) => ({
         route: `component-${c.id}`,
@@ -138,7 +137,7 @@ function Results({ query, route, close }: { query: string; route: string; close:
     ...projects.map((p) => ({
       id: p.id,
       label: p.name,
-      icon: (props: { className?: string }) => <KindMark kind={p.kind} {...props} />,
+      icon: (props: { className?: string }) => <ProjectIcon kind={p.kind} {...props} />,
       words: `project open ${p.description}`,
       run: () => go(p.home),
     })),

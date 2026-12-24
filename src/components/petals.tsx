@@ -4,10 +4,9 @@
 // states are plain numbers and dots elsewhere. See docs/decisions/proposed-petals.md.
 import * as React from "react";
 
-import type { ProjectKind } from "@/data/workspace";
 import { cn } from "@/lib/utils";
 
-export type Corner = "tl" | "tr" | "br" | "bl";
+type Corner = "tl" | "tr" | "br" | "bl";
 
 /** The mark's four petals on its 48-unit grid, clockwise from the top left. */
 const PETALS: Record<Corner, string> = {
@@ -17,33 +16,6 @@ const PETALS: Record<Corner, string> = {
   bl: "M24 48A24 24 0 0 1 0 24A24 24 0 0 1 24 48Z",
 };
 const CORNERS: Corner[] = ["tl", "tr", "br", "bl"];
-
-/** The mark with only some petals lit: which of its four parts a thing is about. */
-export function PartMark({ on, className }: { on: Corner[]; className?: string }) {
-  return (
-    <svg viewBox="0 0 48 48" className={cn("size-4 shrink-0", className)} aria-hidden>
-      {CORNERS.map((c) => (
-        <path
-          key={c}
-          d={PETALS[c]}
-          fill="currentColor"
-          className={cn(!on.includes(c) && "opacity-20")}
-        />
-      ))}
-    </svg>
-  );
-}
-
-/** Each kind of project is one petal of the mark, the same one the landing page gives it. */
-export const KIND_PETAL: Record<ProjectKind, Corner> = {
-  "design-system": "tr",
-  docs: "br",
-  "help-center": "bl",
-};
-
-export function KindMark({ kind, className }: { kind: ProjectKind; className?: string }) {
-  return <PartMark on={[KIND_PETAL[kind]]} className={className} />;
-}
 
 /**
  * A page with four parts, as one mark: a petal for each part, clockwise from the top left.
