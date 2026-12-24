@@ -38,7 +38,7 @@ import { dirOf } from "@/data/handbook-pages";
 import { components, tokens, workspace } from "@/data/workspace";
 import { showChanges, useChanges } from "@/lib/changes";
 import { useInbox } from "@/lib/inbox";
-import { MOD } from "@/lib/keys";
+import { MOD, isMod } from "@/lib/keys";
 import { useGuides } from "@/lib/link-targets";
 import { createPage } from "@/lib/page-actions";
 import { useDocsProjects } from "@/lib/pages";
@@ -392,7 +392,8 @@ export function SearchMenu({ route }: { route: string }) {
 
   React.useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "k" || !(e.metaKey || e.ctrlKey) || e.shiftKey) return;
+      // Only ⌘ on a Mac, where Ctrl+K deletes to the end of the line.
+      if (e.key.toLowerCase() !== "k" || !isMod(e) || e.shiftKey) return;
       // Inside the editor, ⌘K makes a link instead.
       if (e.target instanceof Element && e.target.closest("[data-docs-editor]")) return;
       e.preventDefault();
