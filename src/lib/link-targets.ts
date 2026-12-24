@@ -6,6 +6,7 @@ import type { WorkingProject } from "@/lib/pages";
 import { foldersOf } from "@/lib/projects";
 import { useStore } from "@/lib/store";
 import { readField, splitFrontmatter } from "@core/markdown/frontmatter";
+import { linkContext } from "@core/markdown/links";
 import { outline } from "@core/markdown/outline";
 
 /** A project's pages in reading order, folder by folder. */
@@ -66,3 +67,14 @@ export function useDesignTargets(): LinkTarget[] {
     })),
   ];
 }
+
+// A caption is inside its block's tags, which Markdown would read as one piece of HTML.
+const TAGS = /<\/?(?:Do|Dont|Callout|Preview)\b(?:"[^"]*"|[^">])*>/g;
+
+/** The other pages that link to this one, each with the sentence that does. */
+export const linkedFrom = (path: string, pages: LinkTarget[]) =>
+  pages.flatMap((page) => {
+    if (page.path === path || !page.body) return [];
+    const context = linkContext(page.body.replace(TAGS, ""), page.path, path);
+    return context ? [{ page, context }] : [];
+  });

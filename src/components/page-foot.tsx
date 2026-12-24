@@ -3,11 +3,8 @@
 import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 
 import type { LinkTarget } from "@/components/docs-editor/docs-editor";
+import { linkedFrom } from "@/lib/link-targets";
 import { cn } from "@/lib/utils";
-import { linkContext } from "@core/markdown/links";
-
-// A caption is inside its block's tags, which Markdown would read as one piece of HTML.
-const TAGS = /^<\/?(?:Do|Dont|Callout|Preview)\b.*$/gm;
 
 /** `pages` are in reading order, with this one among them. */
 export function PageFoot({
@@ -19,11 +16,7 @@ export function PageFoot({
   pages: LinkTarget[];
   className?: string;
 }) {
-  const from = pages.flatMap((page) => {
-    if (page.path === path || !page.body) return [];
-    const context = linkContext(page.body.replace(TAGS, ""), page.path, path);
-    return context ? [{ page, context }] : [];
-  });
+  const from = linkedFrom(path, pages);
   const at = pages.findIndex((page) => page.path === path);
   const steps = [
     [pages[at - 1], "Previous", ArrowLeftIcon],
