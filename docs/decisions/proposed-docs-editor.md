@@ -56,6 +56,7 @@ Date: November 17, 2026.
 
 - **One place says what a block is.** `blocks.ts` turns a block into another kind, moves it, duplicates it, deletes it, and adds one after it. The slash menu, the selection bar, the handle, dragging, and the keyboard all go through it, so they can't disagree.
 - **No toolbar over the page.** Formatting shows on selected text, and blocks come from `/` and the handle beside each block. A phone has neither a gutter nor a pointer, so its tools sit in a bar on top of the keyboard.
+- **Canceling a menu leaves nothing behind.** Escape takes back the `/` or the `[[` and whatever was typed to search, and ⌘Z brings typed words back. Moving to another line takes back a bare `/` or `[[`. A path in a sentence stays, and a slash with a space after it is only a slash (`triggers.ts`).
 - **The keyboard does everything the pointer does.** Esc selects the block, the arrows walk from block to block, and Alt+Shift moves one. ⌘/ lists every key.
 - **Tables** have a handle on each column and row, and a strip that adds one.
 - **Links** show a card with the page's name and what it's about. Clicking one opens it.
