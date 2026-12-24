@@ -167,10 +167,16 @@ export function CCard({
   link,
   plain,
   small,
+  items,
+  nested,
 }: {
   title: string;
   body?: string;
   footer?: string;
+  /** A plain list in the body slot. */
+  items?: string[];
+  /** Another card in the body slot, which the page says not to do. */
+  nested?: boolean;
   variant?: "outline" | "elevated" | "plain";
   /** The whole card is a link, and its title looks like one. */
   link?: boolean;
@@ -211,6 +217,19 @@ export function CCard({
         </p>
         {body && (
           <p className={cn("mt-1 text-(--cui-muted)", small ? "text-xs" : "text-sm")}>{body}</p>
+        )}
+        {!!items?.length && (
+          <div className="mt-2 grid gap-1 text-sm text-(--cui-muted)">
+            {items.map((x) => (
+              <span key={x}>{x}</span>
+            ))}
+          </div>
+        )}
+        {nested && (
+          <div className="mt-3 rounded-[12px] p-3 ring-1 ring-(--cui-line)">
+            <p className="text-sm font-semibold">Related program</p>
+            <p className="text-xs text-(--cui-muted)">Another card inside</p>
+          </div>
         )}
         {footer && (
           <p className="mt-3 border-t border-(--cui-line) pt-2.5 text-xs text-(--cui-muted)">
@@ -545,6 +564,8 @@ export function PreviewOf({ attrs }: { attrs: Attrs }) {
             variant={attrs.variant as "outline"}
             link={!!attrs.href}
             plain={!attrs.media}
+            items={list("items")}
+            nested={flag("nested")}
           />
         </div>
       );
