@@ -19,6 +19,8 @@ export type LinkTarget = {
   route?: string;
   /** Its headings, for links to one of them. Read when they're asked for. */
   sections?: () => Heading[];
+  /** Its Markdown, for finding what it links to. */
+  body?: string;
 };
 
 /** One row of a menu. */

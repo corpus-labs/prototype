@@ -2,13 +2,7 @@
 // docs/decisions/proposed-projects-and-docs.md, proposed-docs-editor.md,
 // and 0001-knowledge-notebook.md.
 import * as React from "react";
-import {
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  CircleHelpIcon,
-  FileTextIcon,
-  GlobeIcon,
-} from "lucide-react";
+import { CircleHelpIcon, FileTextIcon, GlobeIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -41,7 +35,6 @@ import { DOC_TEMPLATES } from "@/lib/templates";
 import { cn } from "@/lib/utils";
 import { InboxNotice } from "@/pages/inbox";
 import { joinFrontmatter, pageMetaSchema } from "@core/markdown/frontmatter";
-import { linkContext } from "@core/markdown/links";
 
 /**
  * A docs project's home is a page: what it is, what's waiting in the inbox, and the index
@@ -169,8 +162,6 @@ export function DocsPage({ project, id }: { project: WorkingProject; id: string 
   const route = `${project.id}-${page.id}`;
   const meta = pageMetaSchema.safeParse({ title: page.title, description: page.description });
   // The pages on either side, in the order the tree lists them.
-  const ordered = foldersOf(project.pages).flatMap(([, pages]) => pages);
-  const at = ordered.indexOf(page);
 
   return (
     <WrittenPage
@@ -215,9 +206,6 @@ export function DocsPage({ project, id }: { project: WorkingProject; id: string 
         ),
       }}
       menu={<PageItems project={project} page={page} route={route} />}
-      foot={
-        <PageFoot project={project} page={page} previous={ordered[at - 1]} next={ordered[at + 1]} />
-      }
     />
   );
 }
@@ -238,82 +226,6 @@ function NoPage({ project, id }: { project: WorkingProject; id: string }) {
     >
       {file && <Button onClick={() => restore(project.id, id)}>Restore the page</Button>}
     </Missing>
-  );
-}
-
-/**
- * Under the page: the sentences elsewhere that link here, then the pages on either side.
- * None of it is part of the file, so a rule sets it apart from the words above.
- */
-function PageFoot({
-  project,
-  page,
-  previous,
-  next,
-}: {
-  project: WorkingProject;
-  page: WorkingPage;
-  previous?: WorkingPage;
-  next?: WorkingPage;
-}) {
-  const from = project.pages.flatMap((p) => {
-    if (p.id === page.id) return [];
-    const context = linkContext(p.body, p.path, page.path);
-    return context ? [{ p, context }] : [];
-  });
-  const steps = [
-    [previous, "Previous", ArrowLeftIcon],
-    [next, "Next", ArrowRightIcon],
-  ] as const;
-  return (
-    <footer className="mt-4 grid gap-10 border-t pt-8">
-      {from.length > 0 && (
-        <section aria-label="Linked from">
-          <h2 className="text-[13px] text-muted-foreground">
-            Linked from {from.length === 1 ? "1 page" : `${from.length} pages`}
-          </h2>
-          <ul className="mt-2 -ml-3 grid">
-            {from.map(({ p, context }) => (
-              <li key={p.id}>
-                <a
-                  href={`#${project.id}-${p.id}`}
-                  className="block rounded-lg px-3 py-2 transition-colors outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50"
-                >
-                  <span className="block text-sm font-medium">{p.title || "Untitled"}</span>
-                  <span className="mt-0.5 line-clamp-2 text-sm text-pretty text-muted-foreground">
-                    {context}
-                  </span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <nav aria-label="Nearby pages" className="flex justify-between gap-6">
-        {steps.map(([to, label, Icon]) =>
-          to ? (
-            <a
-              key={label}
-              href={`#${project.id}-${to.id}`}
-              className={cn(
-                "group flex min-w-0 items-center gap-3 rounded-lg py-1 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
-                label === "Next" && "flex-row-reverse text-right",
-              )}
-            >
-              <Icon className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
-              <span className="min-w-0">
-                <span className="block text-[13px] text-muted-foreground">{label}</span>
-                <span className="block truncate font-medium underline-offset-4 group-hover:underline">
-                  {to.title || "Untitled"}
-                </span>
-              </span>
-            </a>
-          ) : (
-            <span key={label} />
-          ),
-        )}
-      </nav>
-    </footer>
   );
 }
 

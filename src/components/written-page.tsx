@@ -24,6 +24,7 @@ import {
   useEffectiveReader,
 } from "@/components/common";
 import type { EditorApi, LinkTarget } from "@/components/docs-editor/docs-editor";
+import { PageFoot } from "@/components/page-foot";
 import { Asked, OutlineTicks, RailPart, ReadBy, SectionList } from "@/components/page-rail";
 import { showShortcuts } from "@/components/shortcuts";
 import { InTopbar } from "@/components/topbar-slot";
@@ -92,6 +93,7 @@ type Props = {
   onBody: (body: string) => void;
   /** The whole file, for copying. */
   markdown: string;
+  /** What can be linked to, in reading order. This page is one of them. */
   pages: LinkTarget[];
   onCreatePage?: (title: string) => LinkTarget;
   mdx?: boolean;
@@ -111,8 +113,6 @@ type Props = {
   sections?: Heading[];
   /** Under the title, like a warning that a component is deprecated. */
   notice?: React.ReactNode;
-  /** After the page: what links to it, and where to go next. */
-  foot?: React.ReactNode;
 };
 
 /** A field reads as the page's own words until you point at it. */
@@ -257,7 +257,6 @@ export function WrittenPage({
   frame,
   sections: given,
   notice,
-  foot,
 }: Props) {
   const { reader, setReader } = useStore();
   const mode = useEffectiveReader(reader);
@@ -491,7 +490,8 @@ export function WrittenPage({
             ) : (
               <>
                 <div className="mt-8">{frame ? frame(written) : written}</div>
-                {!blank && foot}
+                {/* The editor leaves room under itself, and a component's own sections don't. */}
+                {!blank && <PageFoot path={path} pages={pages} className={cn(frame && "mt-16")} />}
               </>
             )}
           </article>

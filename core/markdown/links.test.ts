@@ -129,4 +129,11 @@ describe("linkContext", () => {
     );
     expect(linkContext(body, "docs/team/a.md", "docs/team/b.md")).toBeNull();
   });
+
+  it("finds a file with a space in its name, however the link writes it", () => {
+    for (const address of ["who%20does%20what.md", "<who does what.md>"])
+      expect(linkContext(`Ask [them](${address}).\n`, "docs/a.md", "docs/who does what.md")).toBe(
+        "Ask them.",
+      );
+  });
 });

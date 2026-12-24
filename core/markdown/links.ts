@@ -137,6 +137,9 @@ export function rewriteLinks(
 
 /** The sentence a page uses to link somewhere, for showing beside the link back to it. */
 export function linkContext(body: string, path: string, target: string): string | null {
+  // Every page is asked this, and most of them never mention the file.
+  const file = target.split("/").at(-1)!;
+  if (!body.includes(file) && !body.includes(encodeURI(file))) return null;
   let found: string | null = null;
   const walk = (node: MdNode, block: MdNode | null) => {
     if (found !== null) return;
