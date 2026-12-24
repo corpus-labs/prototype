@@ -37,6 +37,15 @@ import { cn } from "@/lib/utils";
 import { CALLOUT_TONES } from "@core/markdown/callouts";
 
 import { addAfter, deleteBlock, insertBlock } from "./blocks";
+import {
+  MARKS,
+  isAddress,
+  linkWords,
+  offsetAt,
+  sourceOffset,
+  toggleMark,
+  type Cut,
+} from "./caption";
 import { selectBlock, stepFrom } from "./editor-keys";
 import { AdjustIcon, CheckIcon, ImageIcon, MoreIcon, NoteIcon } from "./icons";
 import { mdxSources } from "./mdx-node";
@@ -195,31 +204,76 @@ const FIELD =
 
 const MARKUP = /[`*_[\]<\\]/;
 
+/** Changes a field the way typing does, so what listens for typing hears it. */
+function writeIn(event: React.SyntheticEvent<HTMLTextAreaElement>, { value, from, to }: Cut) {
+  event.preventDefault();
+  event.stopPropagation();
+  const field = event.currentTarget;
+  field.setRangeText(value, 0, field.value.length);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+  field.setSelectionRange(from, to);
+}
+
 /** A caption. While nobody is typing in it, its links and code look like links and code. */
 function Words({
   value,
   className,
   autoFocus,
+  onKeyDown,
   ...props
-}: Omit<React.ComponentProps<typeof AutoText>, "value"> & { value: string }) {
+}: Omit<React.ComponentProps<typeof AutoText>, "value" | "shown"> & { value: string }) {
   const [typing, setTyping] = React.useState(!!autoFocus);
-  const plain = !MARKUP.test(value);
+  const shown = !typing && MARKUP.test(value) && <InlineMarkdown text={value} />;
+  const cut = ({ selectionStart, selectionEnd }: HTMLTextAreaElement): Cut => ({
+    value,
+    from: selectionStart,
+    to: selectionEnd,
+  });
   return (
-    <div className="relative">
-      <AutoText
-        {...props}
-        value={value}
-        autoFocus={autoFocus}
-        onFocus={() => setTyping(true)}
-        onBlur={() => setTyping(false)}
-        className={cn(FIELD, className, !plain && !typing && "text-transparent")}
-      />
-      {!plain && !typing && (
-        <span aria-hidden className={cn("pointer-events-none absolute inset-0", className)}>
-          <InlineMarkdown text={value} />
-        </span>
-      )}
-    </div>
+    <AutoText
+      {...props}
+      value={value}
+      shown={shown}
+      autoFocus={autoFocus}
+      onFocus={() => setTyping(true)}
+      onBlur={() => setTyping(false)}
+      // The Markdown is longer than what's shown, so the cursor goes to the word that was clicked.
+      onMouseDown={(e) => {
+        const field = e.currentTarget;
+        const words = field.previousElementSibling as HTMLElement;
+        if (!shown || e.button !== 0) return;
+        field.style.pointerEvents = "none";
+        words.style.pointerEvents = "auto";
+        words.inert = false;
+        const offset = offsetAt(words, e.clientX, e.clientY);
+        const link = document.elementFromPoint(e.clientX, e.clientY)?.closest("a");
+        words.inert = true;
+        field.style.pointerEvents = words.style.pointerEvents = "";
+        if (link && isMod(e.nativeEvent)) {
+          e.preventDefault();
+          return link.click();
+        }
+        if (offset === null) return;
+        e.preventDefault();
+        field.focus({ preventScroll: true });
+        const at = sourceOffset(value, offset);
+        field.setSelectionRange(at, at);
+      }}
+      onKeyDown={(e) => {
+        const plain = isMod(e.nativeEvent) && !e.altKey && !e.shiftKey;
+        const key = plain ? e.key.toLowerCase() : "";
+        const now = cut(e.currentTarget);
+        if (MARKS[key]) writeIn(e, toggleMark(now, MARKS[key]));
+        else if (key === "k" && now.from < now.to) writeIn(e, linkWords(now));
+        else onKeyDown?.(e);
+      }}
+      onPaste={(e) => {
+        const address = e.clipboardData.getData("text/plain").trim();
+        const now = cut(e.currentTarget);
+        if (now.from < now.to && isAddress(address)) writeIn(e, linkWords(now, address));
+      }}
+      className={cn(FIELD, className)}
+    />
   );
 }
 

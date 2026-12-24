@@ -85,7 +85,7 @@ export function ExampleFrame({
         "group/side relative min-w-0",
         picture ? "grid content-start gap-3" : "border-l-2 py-0.5 pl-4",
         !picture && (good ? "border-good" : "border-bad"),
-        !picture && tools && "pr-16",
+        !picture && tools && "pr-20",
       )}
     >
       {picture && (

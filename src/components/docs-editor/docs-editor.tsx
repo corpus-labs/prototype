@@ -27,8 +27,9 @@ import type { EditorView } from "@milkdown/prose/view";
 import { $prose, callCommand } from "@milkdown/utils";
 
 import "./editor.css";
+import { ReadingContext } from "@/components/inline-markdown";
 import { glow } from "@/lib/glow";
-import { addressOf, navigate } from "@/lib/router";
+import { addressOf, href, navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 import { editingAids, ruleHint } from "./aids";
@@ -727,6 +728,13 @@ export function DocsEditor({
   const { menu, bar } = look;
   const items = itemsFor(menu);
   const route = pages.find((p) => p.path === pagePath)?.route;
+  // Links in the captions of examples, which are fields of their own.
+  const captions = {
+    resolve(link: string) {
+      const to = readLink(link, pagePath, pages);
+      return to.kind === "page" && to.page.route ? href(to.page.route, to.section) : undefined;
+    },
+  };
   const box = host.current;
   /** Where a menu goes, and which way it grows. */
   const float = (at: Spot): React.HTMLAttributes<HTMLDivElement> => ({
@@ -802,19 +810,21 @@ export function DocsEditor({
             />
           )}
 
-          {parts.map((part) =>
-            createPortal(
-              part.kind === "code" ? (
-                <CodeHead widget={part} view={view} />
-              ) : part.kind === "callout" ? (
-                <CalloutTonePicker widget={part} view={view} />
-              ) : (
-                <MdxCard widget={part} view={view} about={about} onLeaveTop={onLeaveTop} />
+          <ReadingContext value={captions}>
+            {parts.map((part) =>
+              createPortal(
+                part.kind === "code" ? (
+                  <CodeHead widget={part} view={view} />
+                ) : part.kind === "callout" ? (
+                  <CalloutTonePicker widget={part} view={view} />
+                ) : (
+                  <MdxCard widget={part} view={view} about={about} onLeaveTop={onLeaveTop} />
+                ),
+                part.dom,
+                part.id,
               ),
-              part.dom,
-              part.id,
-            ),
-          )}
+            )}
+          </ReadingContext>
 
           {picking && (
             <div {...float(picking)}>

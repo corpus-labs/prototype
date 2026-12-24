@@ -41,8 +41,8 @@ export function useAddress() {
 }
 
 export function navigate(route: string, section?: string | null) {
-  const to = section ? `${route}--${section}` : route;
-  if (window.location.hash === `#${to}` || (now().route === route && !now().section && !section)) {
+  const to = href(route, section);
+  if (window.location.hash === to || (now().route === route && !now().section && !section)) {
     if (!section) toTop();
     // The address already says so, but the reader has moved since. Say it again.
     else window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -51,11 +51,11 @@ export function navigate(route: string, section?: string | null) {
   window.location.hash = to;
 }
 
-export function href(route: string) {
-  return `#${route}`;
+export function href(route: string, section?: string | null) {
+  return `#${route}${section ? `--${section}` : ""}`;
 }
 
 /** The whole address of a page, or of one section on it, for sending to somebody. */
 export function addressOf(route: string, section?: string | null) {
-  return `${window.location.href.split("#")[0]}#${route}${section ? `--${section}` : ""}`;
+  return window.location.href.split("#")[0] + href(route, section);
 }

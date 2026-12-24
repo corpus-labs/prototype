@@ -4,11 +4,11 @@ import * as React from "react";
 import { highlight } from "@/lib/highlight";
 import { cn } from "@/lib/utils";
 
-/** The text again, unseen, in the same place. It takes the room, and the field fills it. */
+/** The text again, in the same place. It takes the room, and the field fills it. */
 function Room({ className, children }: { className?: string; children: React.ReactNode }) {
   return (
     <span
-      aria-hidden
+      inert
       className={cn(
         "pointer-events-none col-start-1 row-start-1 min-w-0 wrap-break-word whitespace-pre-wrap",
         className,
@@ -21,13 +21,18 @@ function Room({ className, children }: { className?: string; children: React.Rea
 
 export function AutoText({
   value,
+  shown,
   placeholder,
   className,
   ...props
-}: Omit<React.ComponentProps<"textarea">, "value"> & { value: string }) {
+}: Omit<React.ComponentProps<"textarea">, "value"> & {
+  value: string;
+  /** What to see in place of the text, for a field that holds Markdown. */
+  shown?: React.ReactNode;
+}) {
   return (
     <span className="grid grid-cols-[minmax(0,1fr)]">
-      <Room className={cn(className, "invisible")}>{value || placeholder}</Room>
+      <Room className={cn(className, !shown && "invisible")}>{shown || value || placeholder}</Room>
       <textarea
         rows={1}
         value={value}
@@ -35,6 +40,7 @@ export function AutoText({
         className={cn(
           "col-start-1 row-start-1 min-w-0 resize-none overflow-hidden wrap-break-word",
           className,
+          shown && "text-transparent",
         )}
         {...props}
       />
