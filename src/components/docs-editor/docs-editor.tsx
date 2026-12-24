@@ -166,7 +166,7 @@ type Look = {
   menu: (OpenMenu & Spot) | null;
   bar: (Spot & { kind: BlockKind | null; marks: Marks }) | null;
   cell: CellSpot | null;
-  image: number | null;
+  image: { at: number; alt: string } | null;
   /** On a phone, whatever is selected, since its bar stays up while the text is edited. */
   touch: { kind: BlockKind | null; marks: Marks; undo: boolean; redo: boolean } | null;
 };
@@ -446,7 +446,7 @@ export function DocsEditor({
       }
       const image =
         selection instanceof NodeSelection && selection.node.type.name === "image"
-          ? selection.from
+          ? { at: selection.from, alt: selection.node.attrs.alt as string }
           : null;
       const touch = byTouch
         ? {
@@ -466,6 +466,7 @@ export function DocsEditor({
       if (next.menu?.query !== before.menu?.query || next.menu?.kind !== before.menu?.kind)
         setActive(0);
       if (!next.bar) setLinking(false);
+      if (next.image?.at !== before.image?.at) setAdded(null);
       lookNow.current = next;
       setLook(next);
       // The reader moved on without choosing, so the typed slash goes too.
@@ -788,13 +789,14 @@ export function DocsEditor({
               setLinking(true);
             }}
           />
-          {look.image !== null && (
+          {look.image && (
             <ImageCard
-              key={look.image}
+              key={look.image.at}
               view={view}
               host={box}
-              pos={look.image}
-              fresh={look.image === added}
+              pos={look.image.at}
+              description={look.image.alt}
+              fresh={look.image.at === added}
             />
           )}
 
@@ -877,7 +879,7 @@ export function DocsEditor({
             </div>
           )}
 
-          {look.touch && !linking && !picking && look.image === null && (
+          {look.touch && !linking && !picking && !look.image && (
             <TouchBar
               kind={look.touch.kind}
               marks={look.touch.marks}

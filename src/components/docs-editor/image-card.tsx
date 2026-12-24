@@ -2,7 +2,7 @@
 // can do with it.
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { Selection } from "@milkdown/prose/state";
+import { NodeSelection, Selection } from "@milkdown/prose/state";
 import type { EditorView } from "@milkdown/prose/view";
 
 import { addAfter } from "./blocks";
@@ -16,25 +16,39 @@ export function ImageCard({
   view,
   host,
   pos,
+  description,
   fresh,
 }: {
   view: EditorView;
   host: HTMLElement;
   /** Where the selected image is in the document. */
   pos: number;
+  /** What the page has for it now. */
+  description: string;
   /** Just added, so the cursor goes to its description. */
   fresh?: boolean;
 }) {
-  const node = view.state.doc.nodeAt(pos);
-  const saved = (node?.attrs.alt as string) ?? "";
-  const [alt, setAlt] = React.useState(saved);
+  const [alt, setAlt] = React.useState(description);
+  // Undone, or changed some other way, since it was typed here.
+  const [saved, setSaved] = React.useState(description);
+  if (saved !== description) {
+    setSaved(description);
+    setAlt(description);
+  }
   const [at, setAt] = React.useState<{ top: number; left: number; width: number } | null>(null);
 
   React.useLayoutEffect(() => {
-    const dom = view.nodeDOM(pos);
-    const img = dom instanceof HTMLImageElement ? dom : null;
-    if (!img) return;
+    const watch = new ResizeObserver(() => place());
+    let img: HTMLImageElement | null = null;
     const place = () => {
+      // Replaced or described, the picture is a new element.
+      const now = view.nodeDOM(pos);
+      if (!(now instanceof HTMLImageElement)) return;
+      if (now !== img) {
+        watch.disconnect();
+        watch.observe(now);
+        img = now;
+      }
       const from = host.getBoundingClientRect();
       const box = img.getBoundingClientRect();
       setAt({
@@ -44,17 +58,19 @@ export function ImageCard({
       });
     };
     place();
-    const watch = new ResizeObserver(place);
-    watch.observe(img);
     return () => watch.disconnect();
   }, [view, host, pos]);
 
-  if (!node || node.type.name !== "image" || !at) return null;
+  if (!at) return null;
   const change = (attrs: { alt?: string; src?: string }) => {
-    const { doc, tr } = view.state;
+    const { doc, tr, selection } = view.state;
     const now = doc.nodeAt(pos);
-    if (now?.type.name === "image")
-      view.dispatch(tr.setNodeMarkup(pos, undefined, { ...now.attrs, ...attrs }));
+    if (now?.type.name !== "image") return;
+    tr.setNodeMarkup(pos, undefined, { ...now.attrs, ...attrs });
+    // It's still the picture that's selected, so its card stays open.
+    if (selection instanceof NodeSelection && selection.from === pos)
+      tr.setSelection(NodeSelection.create(tr.doc, pos));
+    view.dispatch(tr);
   };
   const save = () => {
     if (alt.trim() !== saved) change({ alt: alt.trim() });
@@ -101,7 +117,10 @@ export function ImageCard({
           accept="image/*"
           className="sr-only"
           onChange={async (e) => {
-            const [picture] = await embedImages([...(e.target.files ?? [])]);
+            const input = e.target;
+            const [picture] = await embedImages([...(input.files ?? [])]);
+            // Choosing the same file again should still count as choosing it.
+            input.value = "";
             if (picture) change({ src: picture.src });
           }}
         />
