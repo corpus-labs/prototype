@@ -485,10 +485,17 @@ function MobileTabbar({ route }: { route: string }) {
   );
 }
 
+/** ⌘B hides the sidebar, but not while somebody is typing. There it's for bold. */
+function keepTyping(event: React.KeyboardEvent) {
+  const field = (event.target as Element).closest("input, textarea, [contenteditable=true]");
+  if (field && event.key.toLowerCase() === "b" && (event.metaKey || event.ctrlKey))
+    event.stopPropagation();
+}
+
 export function AppShell({ route, children }: { route: string; children: React.ReactNode }) {
   return (
     <TopbarSlots>
-      <SidebarProvider>
+      <SidebarProvider onKeyDown={keepTyping}>
         <AppSidebar route={route} />
         {/*
         On desktop the content is a panel on the tinted canvas, like an app window, and scrolls on its own.
