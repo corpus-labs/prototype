@@ -13,9 +13,11 @@ import { clipboard } from "@milkdown/plugin-clipboard";
 import { cursor, dropIndicatorConfig } from "@milkdown/plugin-cursor";
 import { history } from "@milkdown/plugin-history";
 import {
+  bulletListSchema,
   commonmark,
   headingSchema,
   linkSchema,
+  orderedListSchema,
   paragraphSchema,
   remarkPreserveEmptyLinePlugin,
 } from "@milkdown/preset-commonmark";
@@ -79,11 +81,37 @@ const heading = headingSchema.extendSchema((prev) => (ctx) => {
 /** Typing on after a link isn't part of the link. */
 const link = linkSchema.extendSchema((prev) => (ctx) => ({ ...prev(ctx), inclusive: false }));
 
+/** Nothing but empty lines, however deep the list they're in. */
+function isBlank(node: Node): boolean {
+  if (node.type.name === "paragraph") return !trimmed(node).content.size;
+  const holds = ["list_item", "bullet_list", "ordered_list"].includes(node.type.name);
+  return holds && node.children.every(isBlank);
+}
+
 /** New list items sit on lines of their own, without a blank line between them. */
 const listItem = extendListItemSchemaForTask.extendSchema((prev) => (ctx) => {
   const base = prev(ctx);
   return { ...base, attrs: { ...base.attrs, spread: { default: false, validate: "boolean" } } };
 });
+
+/**
+ * An empty item is somewhere to type, like an empty line, so it isn't written either. Handed
+ * one, the Markdown writer would stop, and nothing on the page would be saved.
+ */
+const lists = [bulletListSchema, orderedListSchema, listItem].map((list) =>
+  list.extendSchema((prev) => (ctx) => {
+    const base = prev(ctx);
+    return {
+      ...base,
+      toMarkdown: {
+        ...base.toMarkdown,
+        runner: (state, node) => {
+          if (!isBlank(node)) base.toMarkdown.runner(state, node);
+        },
+      },
+    };
+  }),
+);
 
 /**
  * Milkdown aligns every cell to the left, so a table that was pasted or moved would come back
@@ -174,7 +202,7 @@ export function createDocsEditor({
     .use(gfm)
     .use(paragraph)
     .use(heading)
-    .use(listItem)
+    .use(lists.flat())
     .use(cells.flat())
     .use(link)
     .use(callout)

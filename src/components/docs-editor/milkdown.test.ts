@@ -87,6 +87,31 @@ describe("docs editor round-trip", () => {
     expect(readMarkdown(editor)).toBe("One\n\ntwo.\n\n## Three\n\n- Four\n");
   });
 
+  it("leaves out empty list items, and still saves everything else", async () => {
+    const editor = await open("Before.\n\n- One\n  - Two\n\n1. Three\n\n- [ ] Four\n\nAfter.\n");
+    const split = (needle: string) =>
+      editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        const at = positionAfter(editor, needle);
+        view.dispatch(view.state.tr.split(at, 2));
+      });
+    for (const needle of ["One", "Two", "Three", "Four"]) split(needle);
+    const at = positionAfter(editor, "After");
+    editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      view.dispatch(view.state.tr.insertText(" all", at));
+    });
+    const out = readMarkdown(editor);
+    expect(out).toContain("1. Three\n\n");
+    expect(out).toContain("- [ ] Four\n\nAfter all.\n");
+    expect(out).not.toMatch(/^\s*([-*]|\d+\.)( \[ \])?\s*$/m);
+  });
+
+  it("saves a page whose list is all empty", async () => {
+    const editor = await open("## Rules\n\n-\n\nWords.\n");
+    expect(readMarkdown(editor)).toBe("## Rules\n\nWords.\n");
+  });
+
   it("keeps the spaces inside code", async () => {
     const body = "`  indented`\n";
     expect(readMarkdown(await open(body))).toBe(body);
