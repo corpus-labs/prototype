@@ -12,6 +12,7 @@ import {
   SearchIcon,
   Settings2Icon,
 } from "lucide-react";
+import { z } from "zod";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -52,6 +53,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ChangesPanel } from "@/components/changes-panel";
 import { CorpusMark } from "@/components/corpus-logo";
 import { LibraryTree, WorkspaceMenu } from "@/components/library-nav";
@@ -61,11 +63,13 @@ import { TopbarSlot, TopbarSlots } from "@/components/topbar-slot";
 import { components } from "@/data/workspace";
 import { showChanges, useChanges } from "@/lib/changes";
 import { useInbox } from "@/lib/inbox";
-import { MOD } from "@/lib/keys";
+import { isMod, MOD } from "@/lib/keys";
 import { useGuides } from "@/lib/link-targets";
 import { useDocsProjects } from "@/lib/pages";
+import { usePeek } from "@/lib/peek";
 import { KIND_LABEL, useCurrentProject, useProjects, type ProjectSummary } from "@/lib/projects";
 import { navigate } from "@/lib/router";
+import { kept } from "@/lib/shared";
 import { useStore, type Base, type Theme } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -197,26 +201,85 @@ function ThemeRadio() {
   );
 }
 
+const isInbox = (route: string) => route === "inbox" || route.startsWith("inbox-");
+
+/** Whether the sidebar stays beside the page. This browser remembers it. */
+const sidebarOpen = kept("corpus.sidebar", z.boolean(), true, { follow: false });
+
+/** ⌘\ opens and closes the sidebar from anywhere, the middle of a sentence included. */
+function useSidebarKey() {
+  const { toggleSidebar } = useSidebar();
+  React.useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      // Some keyboards only have a backslash behind other keys, so the key in its place works.
+      if (!isMod(e) || e.altKey || (e.key !== "\\" && e.code !== "Backslash")) return;
+      e.preventDefault();
+      if (!e.repeat) toggleSidebar();
+    };
+    document.addEventListener("keydown", on);
+    return () => document.removeEventListener("keydown", on);
+  }, [toggleSidebar]);
+}
+
+/** Closed, with nothing left beside the page. A phone never has it there, so it's a sheet. */
+function useSidebarClosed() {
+  const { state, isMobile } = useSidebar();
+  return state === "collapsed" && !isMobile;
+}
+
+/** The left edge of the window. Pointing at it shows the closed sidebar. */
+function SidebarEdge() {
+  const closed = useSidebarClosed();
+  return closed && <div data-peek className="fixed inset-y-0 left-0 z-30 w-3" />;
+}
+
+/**
+ * The library's page tree, with search and the inbox above it. Closed, it hides completely,
+ * and slides out over the page when somebody points at the left edge or at its button.
+ */
 function AppSidebar({ route }: { route: string }) {
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const { setCommandOpen } = useStore();
   const inbox = useInbox();
   const changes = useChanges();
-  const inInbox = route === "inbox" || route.startsWith("inbox-");
+  const inInbox = isInbox(route);
+  const panel = React.useRef<HTMLDivElement>(null);
+  const closed = useSidebarClosed();
+  const { peek, settle } = usePeek(closed, panel);
+  useSidebarKey();
+  const desktop = !isMobile && {
+    ref: panel,
+    inert: closed && peek === "away",
+    "data-peek": peek === "away" ? undefined : "",
+    onTransitionEnd: (e: React.TransitionEvent) => {
+      if (e.target === e.currentTarget) settle();
+    },
+  };
 
   return (
-    <Sidebar variant="inset" collapsible="icon">
+    <Sidebar
+      variant="inset"
+      collapsible="offcanvas"
+      className={cn(
+        "z-45",
+        // Kept open from over the page, it grows into its place beside it.
+        !closed && "transition-[left,top,height]",
+        peek !== "away" &&
+          "top-14 h-[calc(100svh-3.5rem)] pt-0 ease-out *:data-[slot=sidebar-inner]:rounded-xl *:data-[slot=sidebar-inner]:shadow-xl *:data-[slot=sidebar-inner]:ring-1 *:data-[slot=sidebar-inner]:ring-foreground/10",
+        peek === "out" && "left-0!",
+      )}
+      {...desktop}
+    >
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
             <WorkspaceMenu />
           </SidebarMenuItem>
         </SidebarMenu>
-        {/* Its own menu, so the header's gap separates it from the workspace, collapsed or not. */}
+        {/* Its own menu, so the header's gap separates it from the workspace. */}
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              tooltip="Search"
               className="text-muted-foreground"
               onClick={() => {
                 setOpenMobile(false);
@@ -225,15 +288,12 @@ function AppSidebar({ route }: { route: string }) {
             >
               <SearchIcon />
               <span>Search</span>
-              <Kbd className="ml-auto group-data-[collapsible=icon]:hidden max-md:hidden">
-                {MOD}K
-              </Kbd>
+              <Kbd className="ml-auto max-md:hidden">{MOD}K</Kbd>
             </SidebarMenuButton>
           </SidebarMenuItem>
           <SidebarMenuItem>
             <SidebarMenuButton
               isActive={inInbox}
-              tooltip="Inbox"
               render={<a href="#inbox" onClick={() => setOpenMobile(false)} />}
             >
               <InboxIcon />
@@ -251,7 +311,6 @@ function AppSidebar({ route }: { route: string }) {
           {changes.length > 0 && (
             <SidebarMenuItem>
               <SidebarMenuButton
-                tooltip="Changes"
                 onClick={() => {
                   setOpenMobile(false);
                   showChanges();
@@ -313,7 +372,7 @@ function AppSidebar({ route }: { route: string }) {
 /** Screens that belong to the whole library, not one project. */
 function wholeInstallTitle(route: string) {
   if (["plugins", "agents", "integrations", "workspace"].includes(route)) return "Settings";
-  if (route === "inbox" || route.startsWith("inbox-")) return "Inbox";
+  if (isInbox(route)) return "Inbox";
   return "Projects";
 }
 
@@ -331,10 +390,40 @@ function useScrolled() {
   return scrolled;
 }
 
+/** The inbox, for when the sidebar that lists it is closed. */
+function InboxButton() {
+  const waiting = useInbox().length;
+  const label = waiting ? `Inbox, ${waiting} waiting` : "Inbox";
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            nativeButton={false}
+            aria-label={label}
+            className="text-muted-foreground"
+            render={<a href="#inbox" />}
+          />
+        }
+      >
+        <span className="relative">
+          <InboxIcon />
+          {waiting > 0 && (
+            <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-bad ring-2 ring-background" />
+          )}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /** Where you are, over the page. It's clear until the page moves under it. */
 function DesktopTopbar({ route }: { route: string }) {
   const { setCommandOpen } = useStore();
-  const { state } = useSidebar();
+  const closed = useSidebarClosed();
   const scrolled = useScrolled();
   const project = useCurrentProject(route);
   const crumbs = useCrumbs(route);
@@ -353,7 +442,21 @@ function DesktopTopbar({ route }: { route: string }) {
         scrolled ? "bg-background/85 backdrop-blur-md" : "border-transparent",
       )}
     >
-      <SidebarTrigger className="text-muted-foreground" />
+      {/* Closed, pointing at it shows the sidebar, which says more than a tooltip would. */}
+      <Tooltip disabled={closed}>
+        <TooltipTrigger
+          render={
+            <SidebarTrigger
+              data-peek
+              aria-label={closed ? "Show the sidebar" : "Hide the sidebar"}
+              className="text-muted-foreground"
+            />
+          }
+        />
+        <TooltipContent>
+          Hide the sidebar <Kbd>{MOD}\</Kbd>
+        </TooltipContent>
+      </Tooltip>
       {/* One line at any width: long crumbs truncate instead of wrapping out of the bar. */}
       <Breadcrumb className="min-w-0">
         <BreadcrumbList className="flex-nowrap gap-2">
@@ -376,8 +479,9 @@ function DesktopTopbar({ route }: { route: string }) {
         </BreadcrumbList>
       </Breadcrumb>
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {/* Search lives in the sidebar. With the sidebar collapsed, it's here. */}
-        {state === "collapsed" && (
+        {/* The inbox and search live in the sidebar. While it's closed, they're here. */}
+        {closed && !isInbox(route) && <InboxButton />}
+        {closed && (
           <Button
             variant="ghost"
             size="icon"
@@ -432,7 +536,7 @@ function MobileTabbar({ route }: { route: string }) {
   const { setOpenMobile } = useSidebar();
   const { setCommandOpen } = useStore();
   const inbox = useInbox();
-  const inInbox = route === "inbox" || route.startsWith("inbox-");
+  const inInbox = isInbox(route);
   const tabs: Tab[] = [
     { key: "inbox", label: "Inbox", icon: InboxIcon, active: inInbox, dot: inbox.length > 0 },
     { key: "search", label: "Search", icon: SearchIcon, action: "search", active: false },
@@ -485,7 +589,7 @@ function MobileTabbar({ route }: { route: string }) {
   );
 }
 
-/** ⌘B hides the sidebar, but not while somebody is typing. There it's for bold. */
+/** ⌘B opens and closes the sidebar too, but not while somebody is typing. There it's for bold. */
 function keepTyping(event: React.KeyboardEvent) {
   const field = (event.target as Element).closest("input, textarea, [contenteditable=true]");
   if (field && event.key.toLowerCase() === "b" && (event.metaKey || event.ctrlKey))
@@ -495,15 +599,20 @@ function keepTyping(event: React.KeyboardEvent) {
 export function AppShell({ route, children }: { route: string; children: React.ReactNode }) {
   return (
     <TopbarSlots>
-      <SidebarProvider onKeyDown={keepTyping}>
+      <SidebarProvider
+        open={sidebarOpen.use()}
+        onOpenChange={sidebarOpen.set}
+        onKeyDown={keepTyping}
+      >
         <AppSidebar route={route} />
+        <SidebarEdge />
         {/*
         On desktop the content is a panel on the tinted canvas, like an app window, and scrolls on its own.
         It runs off the bottom of the screen, so only the top corners are rounded and text never meets a curve.
       */}
         <SidebarInset
           data-scroll-root
-          className="min-w-0 md:h-[calc(100svh-0.5rem)] md:overflow-y-auto md:ring-1 md:ring-black/[0.06] md:peer-data-[variant=inset]:mb-0 md:peer-data-[variant=inset]:rounded-b-none md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0 dark:md:ring-white/[0.08]"
+          className="min-w-0 md:h-[calc(100svh-0.5rem)] md:overflow-y-auto md:ring-1 md:ring-black/[0.06] md:peer-data-[variant=inset]:mb-0 md:peer-data-[variant=inset]:rounded-b-none dark:md:ring-white/[0.08]"
         >
           <DesktopTopbar route={route} />
           <MobileTopbar route={route} />

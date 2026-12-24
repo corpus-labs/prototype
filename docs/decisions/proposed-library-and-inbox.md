@@ -1,6 +1,6 @@
 # Proposed: one library, an inbox, and pages you can always edit
 
-Date: November 18, 2026. Status: exploration on the `reimagine` branch, approved by the owner to try. Updated December 24, 2026 to match the app: edits are kept in the browser, the Edit screen is gone, and section 8 is new. Nothing here replaces a phase in `PLAN.md`.
+Date: November 18, 2026. Status: exploration on the `reimagine` branch, approved by the owner to try. Updated December 24, 2026 to match the app: edits are kept in the browser, the Edit screen is gone, and sections 8 and 9 are new. Nothing here replaces a phase in `PLAN.md`.
 
 The prototype read like an analytics product wrapped around a library: it opened on a dashboard, each project had its own sidebar and overview of counts, and pages needed an Edit button. Notion, GitBook, and Obsidian open on content. This exploration tries the same for Corpus, and makes the thing none of them have, answering what agents and customers couldn't find, the center of the app.
 
@@ -59,6 +59,18 @@ The prototype read like an analytics product wrapped around a library: it opened
 **Decision.** Beside every written page is a narrow column with its headings, the questions asked about it this week and whether it answered them, and who reads it and whether they have the latest words. Under the page are the pages that link to it, each with the sentence that does, then the previous and next page. Docs, guideline, and component pages all get the same.
 
 **Why.** The questions are what Corpus has and Notion doesn't, and they mean the most next to the words that should answer them. The links are what people miss most when they leave Obsidian.
+
+## 9. A closed sidebar leaves nothing behind
+
+**Decision.** Chosen by the owner on December 24, 2026. Closing the sidebar hides all of it, and the page takes its room. Pointing at the left edge of the window, or at the sidebar button, slides the whole sidebar out over the page until the pointer leaves it (`src/lib/peek.ts`). Clicking the button or pressing `⌘\` keeps it open. While it's closed, search and the inbox, with its red dot, are in the top bar. The browser remembers whether it was open.
+
+**Why.** Closed, it used to be a strip of icons, one per project, and without their names it was hard to tell which was which. The owner was shown three ways out: a clearer icon for each kind of project, the project's initials, and no strip at all. Icons repeat as soon as there are two handbooks, and initials have to be learned. The sidebar itself has the names, and every page is in it, not only the projects. The cost is that nothing shows the projects while it's closed, and edits waiting to be committed show only on their own pages and in search.
+
+**What others do.** Notion [closes its sidebar completely](https://www.notion.com/help/navigate-with-the-sidebar), also with `⌘\`, and [shows it](https://www.notion.com/help/guides/the-best-way-to-set-up-your-teams-sidebar-for-clear-organization) when somebody points at the top left of the screen. Mintlify [hides its pages](https://www.mintlify.com/docs/editor/index) with the same keys, and its docs don't say whether anything stays. Obsidian [has a strip](https://obsidian.md/help/ribbon), but it holds actions instead of places, and new vaults hide it.
+
+**How it behaves.** It stays out while one of its menus or dialogs is open, while a page is being renamed, and while one of its pages is being dragged. It doesn't come out for a finger, for text being selected up to the edge, or for a file dragged in from another window. Escape sends it away. `⌘B` opens and closes it too, except while somebody is writing, when it's bold.
+
+**Revisit if** it gets in people's way, or they miss seeing their projects. A strip with the icons the open sidebar uses now is the next thing to try.
 
 ## Not in this exploration
 

@@ -56,7 +56,7 @@ const GROUPS: [string, [string, string][]][] = [
     "Get around",
     [
       ["Search everything", `${MOD}K`],
-      ["Show or hide the sidebar", `${MOD}B`],
+      ["Show or hide the sidebar", `${MOD}\\`],
       ["These shortcuts", `${MOD}/`],
     ],
   ],

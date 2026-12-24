@@ -25,12 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from "@/components/ui/sidebar";
+import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar";
 import { CorpusMark } from "@/components/corpus-logo";
 import { NewFolderDialog, NewPageItems } from "@/components/new-page";
 import { PageItems } from "@/components/page-items";
@@ -208,6 +203,8 @@ function RowTools({
   const inside = !page && !dir;
   return (
     <span
+      // The closed sidebar stays out over the page while its folder is being named.
+      data-naming={naming || undefined}
       className={cn(
         "hidden shrink-0 items-center pr-0.5 group-focus-within/row:flex group-hover/row:flex pointer-coarse:flex",
         (menu || naming) && "flex",
@@ -448,7 +445,7 @@ const find = (nodes: TreeNode[], key: string): TreeNode | null => {
 
 /**
  * Every project's pages in one tree. The projects start open, and the branch holding the
- * page you're on opens with it. Collapsed to icons, the tree is just the projects.
+ * page you're on opens with it.
  */
 export function LibraryTree({ route }: { route: string }) {
   const nodes = useLibrary();
@@ -499,31 +496,11 @@ export function LibraryTree({ route }: { route: string }) {
   };
 
   return (
-    <>
-      <ul
-        aria-label="Library"
-        className="grid gap-px group-data-[collapsible=icon]:hidden"
-        onKeyDown={onKeyDown}
-      >
-        {nodes.map((n) => (
-          <TreeRow key={n.key} node={n} tree={tree} />
-        ))}
-      </ul>
-      <SidebarMenu className="hidden group-data-[collapsible=icon]:flex">
-        {nodes.map((n) => (
-          <SidebarMenuItem key={n.key}>
-            <SidebarMenuButton
-              isActive={n.key === here[0]}
-              tooltip={n.label}
-              render={<a href={`#${n.route}`} />}
-            >
-              <KindMark kind={n.kind!} />
-              <span>{n.label}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        ))}
-      </SidebarMenu>
-    </>
+    <ul aria-label="Library" className="grid gap-px" onKeyDown={onKeyDown}>
+      {nodes.map((n) => (
+        <TreeRow key={n.key} node={n} tree={tree} />
+      ))}
+    </ul>
   );
 }
 
@@ -543,18 +520,18 @@ export function WorkspaceMenu() {
         render={
           <SidebarMenuButton
             size="lg"
-            className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground group-data-[collapsible=icon]:h-9! group-data-[collapsible=icon]:p-1.5!"
+            className="data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground"
           />
         }
       >
         <CorpusMark className="size-5!" />
-        <span className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:hidden">
+        <span className="grid min-w-0 flex-1 text-left leading-tight">
           <span className="truncate text-sm font-semibold">Acme, Inc</span>
           <span className="truncate text-xs text-muted-foreground">
             {useDocsProjects().length + 1} projects
           </span>
         </span>
-        <ChevronsUpDownIcon className="ml-auto text-muted-foreground group-data-[collapsible=icon]:hidden" />
+        <ChevronsUpDownIcon className="ml-auto text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent className="min-w-60" align="start" sideOffset={6}>
         <DropdownMenuGroup>
