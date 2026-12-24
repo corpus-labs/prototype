@@ -1,170 +1,96 @@
-import { FileTextIcon, FolderIcon, PlusIcon } from "lucide-react";
+import * as React from "react";
+import { PlusIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
-import { ComponentThumb, CuiScope } from "@/components/charged-ui";
-import { KIND_ICON } from "@/components/app-shell";
-import { Dot, PageHeader, Section } from "@/components/common";
-import { docsProjects, helpCenter, questions, workspace, type DocPage } from "@/data/workspace";
-import { KIND_LABEL, foldersOf, useProjects, type ProjectSummary } from "@/lib/projects";
-import { navigate } from "@/lib/router";
-import { useStore } from "@/lib/store";
+import { Dot, PageHeader, Section, linkClass } from "@/components/common";
+import { PetalMap } from "@/components/petals";
+import { useProjectMap } from "@/components/project-home";
+import { useInbox } from "@/lib/inbox";
+import { KIND_LABEL, useProjects, type ProjectSummary } from "@/lib/projects";
+import { cn } from "@/lib/utils";
 
-/** A design system previews as its own components. */
-function SystemPreview({ dark }: { dark: boolean }) {
+/**
+ * One project, drawn as its pages. Every project uses the same size of petal, so the drawings
+ * compare: a bigger library is a bigger shape. Side by side they stand on one line, and the
+ * rows under them line up whatever each description's length. With less room, a project is a
+ * row with its drawing on the left.
+ */
+function ProjectColumn({ p }: { p: ProjectSummary }) {
+  const items = useProjectMap(p.id);
+  const [lit, setLit] = React.useState<string | null>(null);
+  const pages = items.filter((i) => i.state === "full").length;
+  const marks = Math.min(3, Math.ceil(items.length / 4));
+  const pointed = items.find((i) => i.id === lit);
+  const facts: [string, React.ReactNode][] = [
+    ["Pages", pages],
+    ["Asked this week", p.requests.toLocaleString()],
+    ["No answer yet", p.open ? <Dot tone="bad">{p.open}</Dot> : "None"],
+  ];
   return (
-    <CuiScope
-      dark={dark}
-      className="pointer-events-none flex h-44 flex-col items-center justify-center gap-4 bg-(--cui-subtle) p-6"
-    >
-      <ComponentThumb id="button" />
-      <ComponentThumb id="badge" />
-    </CuiScope>
-  );
-}
-
-/** A docs project previews as its page tree. */
-function DocsPreview({ pages }: { pages: DocPage[] }) {
-  return (
-    <div className="pointer-events-none h-44 overflow-hidden bg-muted/50 px-6 py-5" aria-hidden>
-      <div className="grid gap-3">
-        {foldersOf(pages)
-          .slice(0, 2)
-          .map(([folder, pages]) => (
-            <div key={folder}>
-              <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                <FolderIcon className="size-3.5" />
-                {folder}
-              </p>
-              <ul className="mt-1.5 ml-1.5 grid gap-1 border-l pl-3">
-                {pages.map((p) => (
-                  <li key={p.id} className="flex items-center gap-1.5 text-sm">
-                    <FileTextIcon className="size-3.5 text-muted-foreground" />
-                    {p.title}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+    <li className="grid grid-cols-[minmax(0,1fr)] gap-x-10 border-t py-8 @md:grid-cols-[10.5rem_minmax(0,1fr)] @4xl:row-span-3 @4xl:grid-cols-[minmax(0,1fr)] @4xl:grid-rows-subgrid @4xl:gap-y-0 @4xl:border-l @4xl:px-8">
+      <div className="@md:row-span-2 @4xl:row-span-1 @4xl:self-end">
+        <PetalMap
+          items={items}
+          marks={3}
+          lit={lit}
+          onLit={setLit}
+          className="w-[calc(var(--marks)*4.5rem)] max-w-full @md:w-[calc(var(--marks)*3.5rem)] @4xl:w-[calc(var(--marks)*5.25rem)]"
+          style={{ "--marks": marks } as React.CSSProperties}
+        />
       </div>
-    </div>
-  );
-}
-
-/** A help center previews as the support bot answering from one of its pages. */
-function HelpPreview() {
-  const q = helpCenter.questions[0];
-  return (
-    <div
-      className="pointer-events-none flex h-44 flex-col justify-center gap-2.5 overflow-hidden bg-muted/50 px-6 py-5"
-      aria-hidden
-    >
-      <p className="self-end rounded-xl rounded-br-sm bg-background px-3 py-1.5 text-sm shadow-xs ring-1 ring-foreground/10">
-        {q.text}
-      </p>
-      <div className="max-w-[90%] text-sm">
-        <p className="text-pretty">Refunds take 3 business days once we approve them.</p>
-        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <FileTextIcon className="size-3.5" />
-          From {q.source?.label}
+      <div className="mt-5 min-w-0 @md:mt-0 @4xl:mt-5">
+        {/* The line under the drawing names the petal being pointed at, or the kind of project. */}
+        <p
+          className={cn(
+            "truncate text-[13px]",
+            pointed ? "text-foreground" : "text-muted-foreground",
+          )}
+        >
+          {pointed ? pointed.label : KIND_LABEL[p.kind]}
+        </p>
+        <h2 className="mt-4 text-xl leading-snug font-semibold tracking-[-0.02em]">
+          <a
+            href={`#${p.home}`}
+            className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {p.name}
+          </a>
+        </h2>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-pretty text-foreground/75">
+          {p.description}
         </p>
       </div>
-    </div>
+      <dl className="mt-6 divide-y border-t text-sm @md:col-start-2 @4xl:col-start-1">
+        {facts.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between gap-4 py-2 last:pb-0">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="tabular">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </li>
   );
 }
 
 /**
- * A project at a glance: what it looks like, what it is, and the one thing to act on.
- * The description and counts live on the project's own overview.
+ * The whole library on one screen: each project drawn as its pages, then the questions none
+ * of them answers. The questions are worked through in the inbox, so each one links there.
  */
-function ProjectCard({ p, dark }: { p: ProjectSummary; dark: boolean }) {
-  const Icon = KIND_ICON[p.kind];
-  const [label, count] = p.counts[0];
-  return (
-    <a
-      href={`#${p.home}`}
-      title={p.description}
-      className="group @container flex flex-col overflow-hidden rounded-xl border bg-card transition-colors outline-none hover:border-foreground/25 focus-visible:ring-3 focus-visible:ring-ring/50"
-    >
-      {p.kind === "design-system" ? (
-        <SystemPreview dark={dark} />
-      ) : p.kind === "help-center" ? (
-        <HelpPreview />
-      ) : (
-        <DocsPreview pages={p.pages ?? []} />
-      )}
-      <div className="flex items-center gap-3 border-t px-4 py-3.5">
-        <span className="grid size-9 shrink-0 place-items-center rounded-lg border bg-background text-muted-foreground">
-          <Icon className="size-[18px]" />
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate text-[15px] font-semibold tracking-[-0.01em]">
-            {p.name}
-          </span>
-          <span className="block truncate text-[13px] text-muted-foreground">
-            {KIND_LABEL[p.kind]}, {count} {label.toLowerCase()}
-          </span>
-        </span>
-      </div>
-      <div className="mt-auto flex items-center justify-between gap-3 border-t px-4 py-3 text-sm whitespace-nowrap">
-        <span className="text-muted-foreground">
-          <span className="font-medium text-foreground tabular">{p.requests.toLocaleString()}</span>{" "}
-          {p.kind === "help-center" ? "questions" : "requests"}
-          {/* Narrow cards drop "this week"; the page lead already says it. */}
-          <span className="hidden @[21rem]:inline"> this week</span>
-        </span>
-        {p.open ? (
-          <Dot tone="bad" className="text-bad">
-            {p.open} unanswered
-          </Dot>
-        ) : (
-          <Dot tone="good">All answered</Dot>
-        )}
-      </div>
-    </a>
-  );
-}
-
 export function Projects() {
-  const { dark, resolved, setPendingDraft } = useStore();
   const projects = useProjects();
+  const inbox = useInbox();
+  const gaps = inbox.filter((i) => i.kind === "question");
   const requests = projects.reduce((n, p) => n + p.requests, 0).toLocaleString();
-  const open = projects.reduce((n, p) => n + p.open, 0);
-  // Unanswered questions from every project, most asked first.
-  const gaps = [
-    ...questions
-      .filter((q) => q.status === "gap" && !resolved.includes(q.id))
-      .map((q) => ({
-        id: q.id,
-        text: q.text,
-        count: q.count,
-        project: workspace.name,
-        write: () => {
-          setPendingDraft(q.id);
-          navigate(`edit-${q.fileId}`);
-        },
-      })),
-    ...docsProjects.flatMap((d) =>
-      d.questions
-        .filter((q) => q.status === "gap")
-        .map((q) => ({
-          id: q.id,
-          text: q.text,
-          count: q.count,
-          project: d.name,
-          write: undefined,
-        })),
-    ),
-  ].sort((a, b) => b.count - a.count);
 
   return (
     <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
       <PageHeader
         title="Projects"
         description={
-          open
-            ? `People and agents asked ${requests} questions across your ${projects.length} projects this week, and ${open} had no answer.`
-            : `People and agents asked ${requests} questions across your ${projects.length} projects this week, and every one found an answer.`
+          gaps.length
+            ? `People and agents asked ${requests} questions this week. ${gaps.length === 1 ? "One has" : `${gaps.length} have`} no answer yet.`
+            : `People and agents asked ${requests} questions this week, and every one found an answer.`
         }
         actions={
           <Button
@@ -183,46 +109,48 @@ export function Projects() {
         }
       />
 
-      <div className="mt-10 grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-        {projects.map((p) => (
-          <ProjectCard key={p.id} p={p} dark={dark} />
-        ))}
+      {/* Rules only between projects: the outer ones, and the padding beside them, are clipped. */}
+      <div className="@container mt-10 overflow-hidden border-y">
+        <ul className="-mt-px grid grid-cols-[minmax(0,1fr)] @4xl:-mx-8 @4xl:grid-cols-3">
+          {projects.map((p) => (
+            <ProjectColumn key={p.id} p={p} />
+          ))}
+        </ul>
       </div>
 
       {gaps.length > 0 && (
         <Section
-          title="Unanswered questions"
+          title="Needs an answer"
           className="mt-16"
-          aside={<span className="tabular">Across all projects</span>}
+          aside={
+            <a href="#inbox" className={cn(linkClass, "font-normal")}>
+              Open the inbox
+            </a>
+          }
         >
-          <ul className="divide-y border-y">
+          <ol className="divide-y border-y">
             {gaps.map((q) => (
-              <li
-                key={q.id}
-                className="grid gap-x-6 gap-y-3 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center"
-              >
-                <div className="min-w-0">
-                  <p className="text-[15px] text-pretty">{q.text}</p>
-                  <p className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-                    <span>{q.project}</span>
-                    <span className="tabular">Asked {q.count} times</span>
-                  </p>
-                </div>
-                {q.write ? (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="justify-self-start sm:justify-self-end"
-                    onClick={q.write}
-                  >
-                    Write the answer
-                  </Button>
-                ) : (
-                  <span className="text-sm text-muted-foreground">Needs the docs editor</span>
-                )}
+              <li key={q.id}>
+                <a
+                  href={`#inbox-${q.id}`}
+                  className="group flex items-baseline gap-x-4 py-3.5 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  <span className="w-16 shrink-0 text-sm text-muted-foreground tabular">
+                    <span className="text-[17px] font-semibold tracking-[-0.02em] text-foreground">
+                      {q.asks}
+                    </span>{" "}
+                    asks
+                  </span>
+                  <span className="min-w-0 flex-1 text-[15px] leading-snug font-medium text-pretty underline-offset-4 group-hover:underline">
+                    {q.title}
+                  </span>
+                  <span className="shrink-0 text-sm text-muted-foreground max-sm:hidden">
+                    {q.project}
+                  </span>
+                </a>
               </li>
             ))}
-          </ul>
+          </ol>
         </Section>
       )}
     </div>

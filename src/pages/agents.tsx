@@ -1,22 +1,12 @@
 import * as React from "react";
-import { CopyIcon, PlayIcon } from "lucide-react";
+import { PlayIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { toast } from "@/components/ui/toast";
-import {
-  AgentPane,
-  CodeBlock,
-  CopyButton,
-  PageHeader,
-  Section,
-  SegmentedControl,
-  copyText,
-  linkClass,
-} from "@/components/common";
+import { AgentPane, CodeBlock, CopyButton } from "@/components/common";
 import { agentStats, components, questions, workspace } from "@/data/workspace";
 import {
   checkUsage,
@@ -26,10 +16,10 @@ import {
   tokenLines,
   type Line,
 } from "@/lib/agent-format";
+import { useComponentDocs } from "@/lib/component-docs";
 import { navigate } from "@/lib/router";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { QuestionList } from "@/pages/overview";
 
 const SERVER = "charged-ui";
 
@@ -85,9 +75,16 @@ const EXAMPLES: Record<string, { input: string; chips: string[] }> = {
   get_tokens: { input: "color", chips: ["color", "space", "radius", "type"] },
 };
 
-function Playground() {
+/**
+ * The tools and the playground as one object: pick a tool on the left, and the right side
+ * runs it and shows the payload an agent would receive. Picking a tool runs its example,
+ * so the payload is never an empty box.
+ */
+function ToolConsole() {
   const { resolved, saved } = useStore();
-  const [tool, setTool] = React.useState("get_component");
+  // Components with their committed pages, which is what agents get.
+  const docs = useComponentDocs();
+  const [current, setTool] = React.useState("get_component");
   const [input, setInput] = React.useState(EXAMPLES.get_component.input);
   const [running, setRunning] = React.useState(false);
   const [result, setResult] = React.useState<{
@@ -99,10 +96,10 @@ function Playground() {
   const pick = (t: string) => {
     setTool(t);
     setInput(EXAMPLES[t].input);
-    setResult(null);
+    run(EXAMPLES[t].input, t);
   };
 
-  const run = (value = input) => {
+  const run = (value = input, tool = current) => {
     setRunning(true);
     setResult(null);
     window.setTimeout(() => {
@@ -117,7 +114,7 @@ function Playground() {
           .replace(/^charged_ui:/, "")
           .replace(/_/g, "-");
         args = `{ "name": "${id}" }`;
-        const c = components.find((x) => x.id === id || x.name.toLowerCase() === id);
+        const c = docs.find((x) => x.id === id || x.name.toLowerCase() === id);
         lines = c
           ? componentLines(c, ctx)
           : [
@@ -179,81 +176,135 @@ function Playground() {
     }, 420);
   };
 
+  // Show the first tool's payload as soon as the page opens.
+  const started = React.useRef(false);
+  React.useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    run();
+  });
+
+  const tool = current;
   return (
-    <div className="grid gap-4">
-      <SegmentedControl
-        value={tool}
-        onChange={pick}
-        aria-label="Tool"
-        className="max-w-full flex-wrap justify-self-start"
-        options={Object.keys(EXAMPLES).map((t) => ({
-          value: t,
-          label: t,
-          className: "font-mono text-xs",
-        }))}
-      />
-      <div className="flex flex-col gap-2 sm:flex-row">
-        {tool === "check_usage" ? (
-          <Textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            spellCheck={false}
-            aria-label="Code to check"
-            className="min-h-24 flex-1 font-mono text-[12.5px] md:text-[12.5px]"
+    <div className="grid overflow-hidden rounded-xl border md:grid-cols-[15rem_minmax(0,1fr)]">
+      <div
+        role="tablist"
+        aria-label="Tools"
+        aria-orientation="vertical"
+        className="grid content-start divide-y border-b bg-muted/30 md:border-r md:border-b-0"
+      >
+        <p className="flex justify-between gap-3 px-4 py-2 text-xs text-muted-foreground">
+          <span>Tool</span>
+          <span>Calls this week</span>
+        </p>
+        {agentStats.tools.map((t) => {
+          const on = t.name === tool;
+          return (
+            <button
+              key={t.name}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => pick(t.name)}
+              className={cn(
+                "grid gap-1 px-4 py-3 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
+                on ? "bg-background" : "hover:bg-muted/60",
+              )}
+            >
+              <span className="flex items-baseline justify-between gap-3">
+                <code
+                  className={cn(
+                    "font-mono text-[13px]",
+                    on ? "font-semibold" : "text-foreground/80",
+                  )}
+                >
+                  {t.name}
+                </code>
+                <span className="text-xs text-muted-foreground tabular">
+                  {t.count.toLocaleString()}
+                </span>
+              </span>
+              <span className="hidden text-[13px] leading-snug text-pretty text-muted-foreground md:block">
+                {t.description}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="flex min-w-0 flex-col">
+        <div className="grid gap-3 border-b p-3 sm:p-4">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {tool === "check_usage" ? (
+              <Textarea
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                spellCheck={false}
+                aria-label="Code to check"
+                className="min-h-24 flex-1 font-mono text-[12.5px] md:text-[12.5px]"
+              />
+            ) : (
+              <Input
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && run()}
+                className="flex-1 font-mono text-[13px] md:text-[13px]"
+                aria-label="Tool input"
+              />
+            )}
+            <Button
+              onClick={() => run()}
+              disabled={running || !input.trim()}
+              className="self-start"
+            >
+              {running ? <Spinner /> : <PlayIcon />}
+              Run
+            </Button>
+          </div>
+          {EXAMPLES[tool].chips.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+              <span className="mr-1">Try</span>
+              {EXAMPLES[tool].chips.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => {
+                    setInput(c);
+                    run(c);
+                  }}
+                  className="rounded-md bg-muted px-2 py-1 font-mono text-xs text-foreground/80 transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {/* The payload fills the rest of the object, flush, so there's no box inside a box. */}
+        {result ? (
+          <AgentPane
+            request={
+              <>
+                <span className="text-muted-foreground">mcp</span> {result.request}
+              </>
+            }
+            lines={result.lines}
+            className="flex-1 rounded-none border-0"
+            bodyClassName="h-[26rem]"
           />
         ) : (
-          <Input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && run()}
-            className="flex-1 font-mono text-[13px] md:text-[13px]"
-            aria-label="Tool input"
-          />
+          <div className="grid h-[calc(26rem+2.5rem)] place-items-center text-sm text-muted-foreground">
+            {running ? <Spinner /> : "Run the call to see what the agent receives."}
+          </div>
         )}
-        <Button onClick={() => run()} disabled={running || !input.trim()} className="self-start">
-          {running ? <Spinner /> : <PlayIcon />}
-          Run
-        </Button>
+        {result?.gap && (
+          <div className="border-t p-3">
+            <Button variant="outline" size="sm" onClick={() => navigate(`inbox-${result.gap}`)}>
+              Write the answer
+            </Button>
+          </div>
+        )}
       </div>
-      {EXAMPLES[tool].chips.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
-          <span className="mr-1">Try</span>
-          {EXAMPLES[tool].chips.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => {
-                setInput(c);
-                run(c);
-              }}
-              className="rounded-md bg-muted px-2 py-1 font-mono text-xs text-foreground/80 transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              {c}
-            </button>
-          ))}
-        </div>
-      )}
-      {result && (
-        <AgentPane
-          request={
-            <>
-              <span className="text-muted-foreground">mcp</span> {result.request}
-            </>
-          }
-          lines={result.lines}
-          bodyClassName="max-h-96"
-        />
-      )}
-      {result?.gap && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="justify-self-start"
-          onClick={() => navigate(`edit-${questions.find((q) => q.id === result.gap)?.fileId}`)}
-        >
-          Write the answer
-        </Button>
-      )}
     </div>
   );
 }
@@ -264,11 +315,36 @@ function listOf(names: string[]) {
     : names[0];
 }
 
-export function Agents() {
+/** A part of the Agents section: a small heading, an optional aside, then its content. */
+function Part({
+  title,
+  aside,
+  children,
+}: {
+  title: string;
+  aside?: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h3 className="text-sm font-medium">{title}</h3>
+        {aside && <div className="text-[13px] text-muted-foreground">{aside}</div>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * How agents reach the library and what they get, as one section of Settings: how much it's
+ * used, the endpoints, how to connect a client, each tool's payload, and llms.txt. The
+ * questions they couldn't answer live in the inbox.
+ */
+export function AgentsSettings() {
   const { resolved, publishing } = useStore();
   const total = agentStats.week.reduce((a, b) => a + b, 0);
   const max = Math.max(...agentStats.week);
-  const open = questions.filter((q) => q.status === "gap" && !resolved.includes(q.id)).length;
   const endpoints = [
     {
       label: "MCP server",
@@ -286,168 +362,108 @@ export function Agents() {
   ];
 
   return (
-    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
-      <PageHeader
-        title="Agents"
-        description={`${total.toLocaleString()} requests this week from ${listOf(agentStats.clients.map((c) => c.name))}.`}
-        actions={
-          <Button
-            variant="outline"
-            onClick={async () => {
-              if (await copyText(workspace.mcp))
-                toast.add({ title: "MCP endpoint copied", description: workspace.mcp });
-            }}
+    <div className="grid gap-12">
+      <Part title="This week">
+        <p className="text-[15px] text-pretty">
+          <span className="font-medium tabular">{total.toLocaleString()}</span> requests from{" "}
+          {listOf(agentStats.clients.map((c) => c.name))}.
+        </p>
+        <div className="mt-4 grid gap-8 sm:grid-cols-2">
+          <div
+            className="flex h-24 items-end gap-1"
+            role="img"
+            aria-label={`Requests per day: ${agentStats.week.map((v, i) => `${agentStats.days[i]} ${v}`).join(", ")}`}
           >
-            <CopyIcon />
-            Copy MCP endpoint
-          </Button>
-        }
-      />
-
-      <div className="mt-12 grid gap-16">
-        <div className="grid gap-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] lg:gap-12">
-          <Section
-            title="Endpoints"
-            aside={
-              <a href="#workspace" className={linkClass}>
-                Change in Settings
-              </a>
-            }
-          >
-            <ul className="divide-y border-y">
-              {endpoints.map((e) => (
-                <li key={e.label} className="flex items-center gap-3 py-3">
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-baseline gap-x-2 text-[15px]">
-                      {e.label}
-                      <span className="text-sm text-muted-foreground">{e.on ? e.note : "Off"}</span>
-                    </p>
-                    <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">
-                      {e.value}
-                    </p>
-                  </div>
-                  <CopyButton text={e.value} label={`Copy ${e.label}`} />
-                </li>
-              ))}
-            </ul>
-          </Section>
-
-          <Section title="Connect a client">
-            <Tabs defaultValue="claude" className="min-w-0">
-              <TabsList className="max-w-full overflow-x-auto">
-                {SETUP.map((s) => (
-                  <TabsTrigger key={s.id} value={s.id}>
-                    {s.label}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              {SETUP.map((s) => (
-                <TabsContent key={s.id} value={s.id} className="min-w-0">
-                  <CodeBlock
-                    code={s.code}
-                    header={<span className="font-mono">{s.file}</span>}
-                    wrap={s.id === "agents-md" || s.id === "claude"}
-                  />
-                </TabsContent>
-              ))}
-            </Tabs>
-          </Section>
-        </div>
-
-        <Section title="Tools" aside={<span className="tabular">Calls this week</span>}>
-          <ul className="divide-y border-y">
-            {agentStats.tools.map((t) => (
-              <li
-                key={t.name}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-6 gap-y-1 py-3.5 sm:grid-cols-[11rem_minmax(0,1fr)_auto]"
+            {agentStats.week.map((v, i) => (
+              <div
+                key={i}
+                title={`${agentStats.days[i]}: ${v} requests`}
+                className="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
               >
-                <code className="font-mono text-[13px] font-medium">{t.name}</code>
-                <span className="text-sm text-muted-foreground tabular sm:order-last">
-                  {t.count.toLocaleString()}
+                <div
+                  className={cn(
+                    "w-full rounded-t-[3px]",
+                    i === agentStats.week.length - 1 ? "bg-foreground/80" : "bg-foreground/15",
+                  )}
+                  style={{ height: `${(v / max) * 100}%` }}
+                />
+                <span className="text-[11px] text-muted-foreground">{agentStats.days[i]}</span>
+              </div>
+            ))}
+          </div>
+          <ul className="grid content-center gap-1.5 text-sm">
+            {agentStats.clients.map((c) => (
+              <li
+                key={c.name}
+                className="grid grid-cols-[minmax(0,1fr)_6rem_2.5rem] items-center gap-3"
+              >
+                <span className="truncate">{c.name}</span>
+                <span className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+                  <span
+                    className="block h-full rounded-full bg-foreground/60"
+                    style={{ width: `${c.share}%` }}
+                  />
                 </span>
-                <p className="col-span-2 text-sm text-muted-foreground sm:col-span-1">
-                  {t.description}
-                </p>
+                <span className="text-right text-muted-foreground tabular">{c.share}%</span>
               </li>
             ))}
           </ul>
-        </Section>
-
-        <Section title="Try a tool call">
-          <Playground />
-        </Section>
-
-        <div className="grid gap-16 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:gap-12">
-          <Section
-            title="Requests"
-            aside={<span className="tabular">{total.toLocaleString()} this week</span>}
-          >
-            <div
-              className="flex h-40 items-end gap-2"
-              role="img"
-              aria-label={`Requests per day: ${agentStats.week.join(", ")}`}
-            >
-              {agentStats.week.map((v, i) => (
-                <div
-                  key={i}
-                  className="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
-                >
-                  <span className="text-[11px] text-muted-foreground tabular">{v}</span>
-                  <div
-                    className={cn(
-                      "w-full rounded-sm",
-                      i === agentStats.week.length - 1 ? "bg-foreground/80" : "bg-foreground/15",
-                    )}
-                    style={{ height: `${(v / max) * 100}%` }}
-                  />
-                  <span className="text-xs text-muted-foreground">{agentStats.days[i]}</span>
-                </div>
-              ))}
-            </div>
-          </Section>
-          <Section title="Clients">
-            <ul className="grid gap-5">
-              {agentStats.clients.map((c) => (
-                <li key={c.name}>
-                  <div className="flex justify-between gap-3">
-                    <span className="text-[15px]">{c.name}</span>
-                    <span className="text-sm text-muted-foreground tabular">{c.share}%</span>
-                  </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-foreground/70"
-                      style={{ width: `${c.share}%` }}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </Section>
         </div>
+      </Part>
 
-        <Section
-          title="Questions"
-          aside={
-            <span className="tabular">{open ? `${open} without an answer` : "All answered"}</span>
-          }
-        >
-          <QuestionList />
-        </Section>
+      <Part title="Endpoints" aside="Turn them on and off under Publishing">
+        <ul className="divide-y border-y">
+          {endpoints.map((e) => (
+            <li key={e.label} className="flex items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-baseline gap-x-2 text-[15px]">
+                  {e.label}
+                  <span className="text-sm text-muted-foreground">{e.on ? e.note : "Off"}</span>
+                </p>
+                <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{e.value}</p>
+              </div>
+              <CopyButton text={e.value} label={`Copy ${e.label}`} />
+            </li>
+          ))}
+        </ul>
+      </Part>
 
-        <Section
-          title="llms.txt"
-          aside={
-            <code className="font-mono text-xs">{workspace.llms.replace("https://", "")}</code>
-          }
-        >
-          <CodeBlock
-            code={llmsTxt({ resolved })}
-            header={<span>Rebuilt on every push</span>}
-            wrap
-            className="[&_pre]:max-h-80"
-          />
-        </Section>
-      </div>
+      <Part title="Connect a client">
+        <Tabs defaultValue="claude" className="min-w-0">
+          <TabsList className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]">
+            {SETUP.map((s) => (
+              <TabsTrigger key={s.id} value={s.id}>
+                {s.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          {SETUP.map((s) => (
+            <TabsContent key={s.id} value={s.id} className="min-w-0">
+              <CodeBlock
+                code={s.code}
+                header={<span className="font-mono">{s.file}</span>}
+                wrap={s.id === "agents-md" || s.id === "claude"}
+              />
+            </TabsContent>
+          ))}
+        </Tabs>
+      </Part>
+
+      <Part title="Tools" aside="Pick one to see what an agent receives">
+        <ToolConsole />
+      </Part>
+
+      <Part
+        title="llms.txt"
+        aside={<code className="font-mono text-xs">{workspace.llms.replace("https://", "")}</code>}
+      >
+        <CodeBlock
+          code={llmsTxt({ resolved })}
+          header={<span>Rebuilt on every push</span>}
+          wrap
+          className="[&_pre]:max-h-80"
+        />
+      </Part>
     </div>
   );
 }

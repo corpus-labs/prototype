@@ -1,28 +1,18 @@
 import * as React from "react";
 import {
-  BotIcon,
   BlocksIcon,
-  BookOpenIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronsUpDownIcon,
-  ComponentIcon,
-  CopyIcon,
-  EllipsisIcon,
-  FileTextIcon,
-  HouseIcon,
+  GitCompareIcon,
+  InboxIcon,
   LayoutGridIcon,
-  LifeBuoyIcon,
-  MoonIcon,
-  PaletteIcon,
-  PenLineIcon,
+  LibraryIcon,
   PlugIcon,
   SearchIcon,
   Settings2Icon,
-  SunIcon,
-  SwatchBookIcon,
-  ExternalLinkIcon,
 } from "lucide-react";
+import { z } from "zod";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -35,17 +25,6 @@ import {
 } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import {
-  Command,
-  CommandDialog,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-  CommandSeparator,
-  CommandShortcut,
-} from "@/components/ui/command";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -57,7 +36,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Kbd } from "@/components/ui/kbd";
-import { Separator } from "@/components/ui/separator";
 import {
   Sidebar,
   SidebarContent,
@@ -75,185 +53,121 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { toast } from "@/components/ui/toast";
-import { copyText } from "@/components/common";
-import { CorpusLogo, CorpusMark } from "@/components/corpus-logo";
-import {
-  components,
-  docsProjectOf,
-  docsProjects,
-  guidelineFiles,
-  questions,
-  tokens,
-  workspace,
-  type DocsProject,
-  type ProjectKind,
-} from "@/data/workspace";
-import {
-  KIND_LABEL,
-  foldersOf,
-  projectOf,
-  useCurrentProject,
-  useProjects,
-  type ProjectSummary,
-} from "@/lib/projects";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { ChangesPanel } from "@/components/changes-panel";
+import { CorpusMark } from "@/components/corpus-logo";
+import { LibraryTree, WorkspaceMenu } from "@/components/library-nav";
+import { SearchMenu } from "@/components/search-menu";
+import { Shortcuts } from "@/components/shortcuts";
+import { TopbarSlot, TopbarSlots } from "@/components/topbar-slot";
+import { components } from "@/data/workspace";
+import { showChanges, useChanges } from "@/lib/changes";
+import { useInbox } from "@/lib/inbox";
+import { isMod, MOD } from "@/lib/keys";
+import { useGuides } from "@/lib/link-targets";
+import { useDocsProjects } from "@/lib/pages";
+import { usePeek } from "@/lib/peek";
+import { KIND_LABEL, useCurrentProject, useProjects, type ProjectSummary } from "@/lib/projects";
 import { navigate } from "@/lib/router";
-import { useDocDrafts, withDraft } from "@/lib/docs-drafts";
+import { kept } from "@/lib/shared";
 import { useStore, type Base, type Theme } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-type NavKey =
-  | "overview"
-  | "components"
-  | "tokens"
-  | "guidelines"
-  | "agents"
-  | "integrations"
-  | "workspace";
+type NavKey = "overview" | "components" | "tokens" | "guidelines";
 
 export function sectionOf(route: string): NavKey {
   if (route === "components" || route.startsWith("component-")) return "components";
   if (route === "tokens") return "tokens";
   if (route === "guidelines" || route.startsWith("guide-")) return "guidelines";
-  if (route.startsWith("edit-")) {
-    const id = route.slice(5);
-    return guidelineFiles.some((g) => g.id === id) ? "guidelines" : "components";
-  }
-  if (route === "agents") return "agents";
-  if (route === "integrations") return "integrations";
-  if (route === "workspace") return "workspace";
   return "overview";
 }
 
-const NAV: { key: NavKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { key: "overview", label: "Overview", icon: HouseIcon },
-  { key: "components", label: "Components", icon: ComponentIcon },
-  { key: "tokens", label: "Tokens", icon: SwatchBookIcon },
-  { key: "guidelines", label: "Guidelines", icon: BookOpenIcon },
-  { key: "agents", label: "Agents", icon: BotIcon },
+const NAV: { key: NavKey; label: string }[] = [
+  { key: "overview", label: "Overview" },
+  { key: "components", label: "Components" },
+  { key: "tokens", label: "Tokens" },
+  { key: "guidelines", label: "Guidelines" },
 ];
 
-const SETUP: typeof NAV = [
-  { key: "integrations", label: "Integrations", icon: BlocksIcon },
-  { key: "workspace", label: "Settings", icon: Settings2Icon },
-];
-
-/** ⌘ on Apple devices, Ctrl everywhere else. */
-const MOD_KEY =
-  typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/.test(navigator.userAgent)
-    ? "⌘"
-    : "Ctrl ";
-
-/**
- * The current project’s name, which opens a menu to switch projects or go to
- * all of them. In the desktop breadcrumb it looks like any other crumb plus a
- * chevron. On phones it’s the page title.
- */
-function ProjectMenu({
-  variant,
-  current,
-}: {
-  variant: "crumb" | "title";
-  current: ProjectSummary;
-}) {
-  const title = variant === "title";
+/** The project menu's contents: switch projects, go to all of them, or to this project's setup. */
+function ProjectMenuItems({ current }: { current: ProjectSummary | null }) {
   const projects = useProjects();
+  const { setOpenMobile } = useSidebar();
+  const go = (route: string) => {
+    setOpenMobile(false);
+    navigate(route);
+  };
+  return (
+    <>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Projects</DropdownMenuLabel>
+        {projects.map((p) => (
+          <DropdownMenuItem key={p.id} onClick={() => go(p.home)}>
+            <span className="grid min-w-0 leading-tight">
+              <span className="truncate">{p.name}</span>
+              <span className="truncate text-xs text-muted-foreground">{KIND_LABEL[p.kind]}</span>
+            </span>
+            {p.id === current?.id && <CheckIcon className="ml-auto" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuGroup>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => go("projects")}>
+        <LayoutGridIcon />
+        All projects
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => go("plugins")}>
+        <PlugIcon />
+        Plugins
+      </DropdownMenuItem>
+      {current?.kind === "design-system" && (
+        <>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => go("workspace")}>
+            <Settings2Icon />
+            Project settings
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => go("integrations")}>
+            <BlocksIcon />
+            Integrations
+          </DropdownMenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
+/** On phones there's no sidebar, so the project's name is the page title and opens the same menu. */
+function ProjectMenu({ current }: { current: ProjectSummary }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        className={cn(
-          // The same hover grey as the sidebar items. It stays while the menu is open.
-          "group/workspace flex min-w-0 items-center gap-1 rounded-md px-1.5 transition-colors outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground",
-          // Negative margins keep the name where the text sits, so only the grey reaches past it.
-          title ? "-ml-1.5 h-9 text-[15px] font-semibold tracking-tight" : "-mx-1.5 h-7",
-        )}
-      >
+      <DropdownMenuTrigger className="group/workspace -ml-1.5 flex h-9 min-w-0 items-center gap-1 rounded-md px-1.5 text-[15px] font-semibold tracking-tight transition-colors outline-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-sidebar-accent data-popup-open:text-sidebar-accent-foreground">
         <span className="truncate">{current.name}</span>
-        <ChevronDownIcon
-          className={cn(
-            "shrink-0 transition-transform duration-200 group-data-popup-open/workspace:rotate-180",
-            title ? "size-4 text-muted-foreground" : "size-3.5",
-          )}
-        />
+        <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 group-data-popup-open/workspace:rotate-180" />
       </DropdownMenuTrigger>
       {/* Offsets line the menu’s text up with the name above it. */}
-      <DropdownMenuContent
-        className="min-w-56"
-        align="start"
-        alignOffset={-4}
-        sideOffset={title ? 4 : 6}
-      >
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Projects</DropdownMenuLabel>
-          {projects.map((p) => (
-            <DropdownMenuItem key={p.id} onClick={() => navigate(p.home)}>
-              <span className="grid min-w-0 leading-tight">
-                <span className="truncate">{p.name}</span>
-                <span className="truncate text-xs text-muted-foreground">{KIND_LABEL[p.kind]}</span>
-              </span>
-              {p.id === current.id && <CheckIcon className="ml-auto" />}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => navigate("projects")}>
-          <LayoutGridIcon />
-          All projects
-        </DropdownMenuItem>
-        {current.kind === "design-system" && (
-          <>
-            <DropdownMenuItem onClick={() => navigate("workspace")}>
-              <Settings2Icon />
-              Project settings
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => navigate("integrations")}>
-              <BlocksIcon />
-              Integrations
-            </DropdownMenuItem>
-          </>
-        )}
+      <DropdownMenuContent className="min-w-56" align="start" alignOffset={-4} sideOffset={4}>
+        <ProjectMenuItems current={current} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-export function useOpenGaps() {
-  const { resolved } = useStore();
-  return questions.filter((q) => q.status === "gap" && !resolved.includes(q.id));
-}
-
-/** Each kind of project gets one icon, wherever projects are listed. */
-export const KIND_ICON: Record<ProjectKind, React.ComponentType<{ className?: string }>> = {
-  "design-system": ComponentIcon,
-  docs: BookOpenIcon,
-  "help-center": LifeBuoyIcon,
-};
-
-function crumbs(route: string): { label: string; route?: string }[] {
-  const docs = docsProjectOf(route);
+/** The way down to a page, by the names the page tree uses. */
+function useCrumbs(route: string): { label: string; route?: string }[] {
+  const projects = useDocsProjects();
+  const guides = useGuides();
+  const docs = projects.find((p) => route === p.id || route.startsWith(`${p.id}-`));
   if (docs) {
-    if (route === docs.id) return [{ label: "Pages" }];
-    return [
-      { label: "Pages", route: docs.id },
-      { label: docs.pages.find((p) => `${docs.id}-${p.id}` === route)?.title ?? "" },
-    ];
+    const page = docs.pages.find((p) => `${docs.id}-${p.id}` === route);
+    return page ? [{ label: page.folder }, { label: page.title || "Untitled" }] : [];
   }
   const section = sectionOf(route);
-  const label = [...NAV, ...SETUP].find((n) => n.key === section)?.label ?? "Overview";
-  const out: { label: string; route?: string }[] = [{ label, route: section }];
-  if (route.startsWith("component-"))
-    out.push({ label: components.find((c) => `component-${c.id}` === route)?.name ?? "" });
-  if (route.startsWith("guide-"))
-    out.push({ label: guidelineFiles.find((g) => `guide-${g.id}` === route)?.title ?? "" });
-  if (route.startsWith("edit-")) {
-    const id = route.slice(5);
-    const g = guidelineFiles.find((x) => x.id === id);
-    const c = components.find((x) => x.id === id);
-    if (g) out.push({ label: g.title, route: `guide-${g.id}` });
-    if (c) out.push({ label: c.name, route: `component-${c.id}` });
-    out.push({ label: "Edit" });
-  }
-  return out;
+  const label = NAV.find((n) => n.key === section)?.label ?? "Overview";
+  const component = components.find((c) => `component-${c.id}` === route);
+  const guide = guides.find((g) => `guide-${g.id}` === route);
+  const page = component?.name ?? guide?.title;
+  return [{ label, route: section }, ...(page ? [{ label: page }] : [])];
 }
 
 function ThemeRadio() {
@@ -272,7 +186,7 @@ function ThemeRadio() {
       <DropdownMenuGroup>
         <DropdownMenuLabel>Neutral palette</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={base} onValueChange={(v: Base) => setBase(v)}>
-          {(["neutral", "zinc", "stone", "slate", "gray"] as const).map((b) => (
+          {(["mist", "neutral", "zinc", "stone", "slate", "gray"] as const).map((b) => (
             <DropdownMenuRadioItem key={b} value={b} className="capitalize">
               <span
                 className="size-3 rounded-full border"
@@ -287,60 +201,85 @@ function ThemeRadio() {
   );
 }
 
+const isInbox = (route: string) => route === "inbox" || route.startsWith("inbox-");
+
+/** Whether the sidebar stays beside the page. This browser remembers it. */
+const sidebarOpen = kept("corpus.sidebar", z.boolean(), true, { follow: false });
+
+/** ⌘\ opens and closes the sidebar from anywhere, the middle of a sentence included. */
+function useSidebarKey() {
+  const { toggleSidebar } = useSidebar();
+  React.useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      // Some keyboards only have a backslash behind other keys, so the key in its place works.
+      if (!isMod(e) || e.altKey || (e.key !== "\\" && e.code !== "Backslash")) return;
+      e.preventDefault();
+      if (!e.repeat) toggleSidebar();
+    };
+    document.addEventListener("keydown", on);
+    return () => document.removeEventListener("keydown", on);
+  }, [toggleSidebar]);
+}
+
+/** Closed, with nothing left beside the page. A phone never has it there, so it's a sheet. */
+function useSidebarClosed() {
+  const { state, isMobile } = useSidebar();
+  return state === "collapsed" && !isMobile;
+}
+
+/** The left edge of the window. Pointing at it shows the closed sidebar. */
+function SidebarEdge() {
+  const closed = useSidebarClosed();
+  return closed && <div data-peek className="fixed inset-y-0 left-0 z-30 w-3" />;
+}
+
+/**
+ * The library's page tree, with search and the inbox above it. Closed, it hides completely,
+ * and slides out over the page when somebody points at the left edge or at its button.
+ */
 function AppSidebar({ route }: { route: string }) {
-  const section = sectionOf(route);
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
   const { setCommandOpen } = useStore();
-  const gaps = useOpenGaps();
-  const counts: Partial<Record<NavKey, React.ReactNode>> = {
-    components: components.length,
-    tokens: tokens.length,
-    guidelines: guidelineFiles.length,
-    agents: gaps.length ? (
-      <span className="flex items-center gap-1.5">
-        <span className="size-1.5 rounded-full bg-bad" />
-        {gaps.length}
-      </span>
-    ) : undefined,
+  const inbox = useInbox();
+  const changes = useChanges();
+  const inInbox = isInbox(route);
+  const panel = React.useRef<HTMLDivElement>(null);
+  const closed = useSidebarClosed();
+  const { peek, settle } = usePeek(closed, panel);
+  useSidebarKey();
+  const desktop = !isMobile && {
+    ref: panel,
+    inert: closed && peek === "away",
+    "data-peek": peek === "away" ? undefined : "",
+    onTransitionEnd: (e: React.TransitionEvent) => {
+      if (e.target === e.currentTarget) settle();
+    },
   };
 
-  const item = (n: (typeof NAV)[number]) => (
-    <SidebarMenuItem key={n.key}>
-      <SidebarMenuButton
-        isActive={section === n.key}
-        tooltip={n.label}
-        render={<a href={`#${n.key}`} onClick={() => setOpenMobile(false)} />}
-      >
-        <n.icon />
-        <span>{n.label}</span>
-      </SidebarMenuButton>
-      {counts[n.key] !== undefined && (
-        <SidebarMenuBadge className="text-muted-foreground tabular">
-          {counts[n.key]}
-        </SidebarMenuBadge>
-      )}
-    </SidebarMenuItem>
-  );
-
-  const project = projectOf(route);
-  const docs = docsProjectOf(route);
-
   return (
-    <Sidebar variant="inset" collapsible="icon">
+    <Sidebar
+      variant="inset"
+      collapsible="offcanvas"
+      className={cn(
+        "z-45",
+        // Kept open from over the page, it grows into its place beside it.
+        !closed && "transition-[left,top,height]",
+        peek !== "away" &&
+          "top-14 h-[calc(100svh-3.5rem)] pt-0 ease-out *:data-[slot=sidebar-inner]:rounded-xl *:data-[slot=sidebar-inner]:shadow-xl *:data-[slot=sidebar-inner]:ring-1 *:data-[slot=sidebar-inner]:ring-foreground/10",
+        peek === "out" && "left-0!",
+      )}
+      {...desktop}
+    >
       <SidebarHeader>
-        <a
-          href="#projects"
-          aria-label="All projects"
-          onClick={() => setOpenMobile(false)}
-          className="flex h-9 items-center rounded-md px-2 text-sidebar-foreground outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:px-1.5"
-        >
-          <CorpusLogo className="h-5 group-data-[collapsible=icon]:hidden" />
-          <CorpusMark className="hidden size-5 group-data-[collapsible=icon]:block" />
-        </a>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <WorkspaceMenu />
+          </SidebarMenuItem>
+        </SidebarMenu>
+        {/* Its own menu, so the header's gap separates it from the workspace. */}
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton
-              tooltip="Search"
               className="text-muted-foreground"
               onClick={() => {
                 setOpenMobile(false);
@@ -349,32 +288,54 @@ function AppSidebar({ route }: { route: string }) {
             >
               <SearchIcon />
               <span>Search</span>
-              <Kbd className="ml-auto group-data-[collapsible=icon]:hidden max-md:hidden">
-                {MOD_KEY}K
-              </Kbd>
+              <Kbd className="ml-auto max-md:hidden">{MOD}K</Kbd>
             </SidebarMenuButton>
           </SidebarMenuItem>
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              isActive={inInbox}
+              render={<a href="#inbox" onClick={() => setOpenMobile(false)} />}
+            >
+              <InboxIcon />
+              <span>Inbox</span>
+            </SidebarMenuButton>
+            {inbox.length > 0 && (
+              <SidebarMenuBadge className="text-muted-foreground tabular">
+                <span className="flex items-center gap-1.5">
+                  <span className="size-1.5 rounded-full bg-bad" />
+                  {inbox.length}
+                </span>
+              </SidebarMenuBadge>
+            )}
+          </SidebarMenuItem>
+          {changes.length > 0 && (
+            <SidebarMenuItem>
+              <SidebarMenuButton
+                onClick={() => {
+                  setOpenMobile(false);
+                  showChanges();
+                }}
+              >
+                <GitCompareIcon />
+                <span>Changes</span>
+              </SidebarMenuButton>
+              <SidebarMenuBadge className="text-muted-foreground tabular">
+                <span className="flex items-center gap-1.5">
+                  <span className="size-1.5 rounded-full bg-warn" />
+                  {changes.length}
+                </span>
+              </SidebarMenuBadge>
+            </SidebarMenuItem>
+          )}
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
-        {project === null && <ProjectsNav route={route} />}
-        {project === "charged-ui" && (
-          <>
-            <SidebarGroup>
-              <SidebarGroupLabel>Design system</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>{NAV.map(item)}</SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-            <SidebarGroup>
-              <SidebarGroupLabel>Setup</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>{SETUP.map(item)}</SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          </>
-        )}
-        {docs && <DocsNav project={docs} route={route} />}
+        <SidebarGroup>
+          <SidebarGroupLabel>Library</SidebarGroupLabel>
+          <SidebarGroupContent>
+            <LibraryTree route={route} />
+          </SidebarGroupContent>
+        </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
         <SidebarMenu>
@@ -408,150 +369,102 @@ function AppSidebar({ route }: { route: string }) {
   );
 }
 
-/** On the projects dashboard, the sidebar lists the projects themselves. */
-function ProjectsNav({ route }: { route: string }) {
-  const { setOpenMobile } = useSidebar();
-  const projects = useProjects();
+/** Screens that belong to the whole library, not one project. */
+function wholeInstallTitle(route: string) {
+  if (["plugins", "agents", "integrations", "workspace"].includes(route)) return "Settings";
+  if (isInbox(route)) return "Inbox";
+  return "Projects";
+}
+
+/** True once the content panel has scrolled, which is when the bar over it needs an edge. */
+function useScrolled() {
+  const [scrolled, setScrolled] = React.useState(false);
+  React.useEffect(() => {
+    const panel = document.querySelector<HTMLElement>("[data-scroll-root]");
+    if (!panel) return;
+    const on = () => setScrolled(panel.scrollTop > 4);
+    on();
+    panel.addEventListener("scroll", on, { passive: true });
+    return () => panel.removeEventListener("scroll", on);
+  }, []);
+  return scrolled;
+}
+
+/** The inbox, for when the sidebar that lists it is closed. */
+function InboxButton() {
+  const waiting = useInbox().length;
+  const label = waiting ? `Inbox, ${waiting} waiting` : "Inbox";
   return (
-    <>
-      <SidebarGroup>
-        <SidebarGroupLabel>Projects</SidebarGroupLabel>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            {projects.map((p) => {
-              const Icon = KIND_ICON[p.kind];
-              return (
-                <SidebarMenuItem key={p.id}>
-                  <SidebarMenuButton
-                    tooltip={p.name}
-                    render={<a href={`#${p.home}`} onClick={() => setOpenMobile(false)} />}
-                  >
-                    <Icon />
-                    <span>{p.name}</span>
-                  </SidebarMenuButton>
-                  {p.open > 0 && (
-                    <SidebarMenuBadge className="text-muted-foreground tabular">
-                      <span className="flex items-center gap-1.5">
-                        <span className="size-1.5 rounded-full bg-bad" />
-                        {p.open}
-                      </span>
-                    </SidebarMenuBadge>
-                  )}
-                </SidebarMenuItem>
-              );
-            })}
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
-      <SidebarGroup>
-        <SidebarGroupLabel>Workspace</SidebarGroupLabel>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                isActive={route === "plugins"}
-                tooltip="Plugins"
-                render={<a href="#plugins" onClick={() => setOpenMobile(false)} />}
-              >
-                <PlugIcon />
-                <span>Plugins</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
-    </>
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            nativeButton={false}
+            aria-label={label}
+            className="text-muted-foreground"
+            render={<a href="#inbox" />}
+          />
+        }
+      >
+        <span className="relative">
+          <InboxIcon />
+          {waiting > 0 && (
+            <span className="absolute -top-0.5 -right-1 size-2 rounded-full bg-bad ring-2 ring-background" />
+          )}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
 
-/** A docs project’s sidebar is its page tree: one group per folder, like a notes app. */
-function DocsNav({ project, route }: { project: DocsProject; route: string }) {
-  const { setOpenMobile } = useSidebar();
-  const drafts = useDocDrafts();
-  const link = (to: string) => <a href={`#${to}`} onClick={() => setOpenMobile(false)} />;
-  return (
-    <>
-      <SidebarGroup>
-        <SidebarGroupLabel>{KIND_LABEL[project.kind]}</SidebarGroupLabel>
-        <SidebarGroupContent>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                isActive={route === project.id}
-                tooltip="Overview"
-                render={link(project.id)}
-              >
-                <HouseIcon />
-                <span>Overview</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarGroupContent>
-      </SidebarGroup>
-      {/* Titles come from this tab's drafts while a page is being edited. */}
-      {foldersOf(project.pages.map((p) => withDraft(p, drafts))).map(([folder, pages]) => (
-        <SidebarGroup key={folder}>
-          <SidebarGroupLabel>{folder}</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {pages.map((p) => (
-                <SidebarMenuItem key={p.id}>
-                  <SidebarMenuButton
-                    isActive={route === `${project.id}-${p.id}`}
-                    tooltip={p.title}
-                    render={link(`${project.id}-${p.id}`)}
-                  >
-                    <FileTextIcon />
-                    <span>{p.title}</span>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-      ))}
-    </>
-  );
-}
-
-function ThemeToggle({ className }: { className?: string }) {
-  const { dark, setTheme } = useStore();
-  return (
-    <Button
-      variant="ghost"
-      size="icon"
-      className={cn("text-muted-foreground", className)}
-      aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
-      onClick={() => setTheme(dark ? "light" : "dark")}
-    >
-      {dark ? <SunIcon /> : <MoonIcon />}
-    </Button>
-  );
-}
-
+/** Where you are, over the page. It's clear until the page moves under it. */
 function DesktopTopbar({ route }: { route: string }) {
   const { setCommandOpen } = useStore();
+  const closed = useSidebarClosed();
+  const scrolled = useScrolled();
   const project = useCurrentProject(route);
-  const trail = project ? crumbs(route) : [];
+  const crumbs = useCrumbs(route);
+  // A page under a project says where it is. The project's own home, and the screens
+  // that belong to the whole library, already say it in their title.
+  const trail =
+    project && route !== project.home
+      ? [{ label: project.name, route: project.home }, ...crumbs]
+      : scrolled
+        ? [{ label: project ? project.name : wholeInstallTitle(route) }]
+        : [];
   return (
-    <header className="sticky top-0 z-20 hidden h-12 shrink-0 items-center gap-2 border-b bg-background/85 px-3 backdrop-blur-md md:flex">
-      <SidebarTrigger className="text-muted-foreground" />
-      {/* Full height, with equal space on both sides of the sidebar toggle. */}
-      <Separator orientation="vertical" className="mx-1" />
+    <header
+      className={cn(
+        "@container/topbar sticky top-0 z-20 hidden h-12 shrink-0 items-center gap-2 border-b px-3 transition-colors duration-200 md:flex",
+        scrolled ? "bg-background/85 backdrop-blur-md" : "border-transparent",
+      )}
+    >
+      {/* Closed, pointing at it shows the sidebar, which says more than a tooltip would. */}
+      <Tooltip disabled={closed}>
+        <TooltipTrigger
+          render={
+            <SidebarTrigger
+              data-peek
+              aria-label={closed ? "Show the sidebar" : "Hide the sidebar"}
+              className="text-muted-foreground"
+            />
+          }
+        />
+        <TooltipContent>
+          Hide the sidebar <Kbd>{MOD}\</Kbd>
+        </TooltipContent>
+      </Tooltip>
       {/* One line at any width: long crumbs truncate instead of wrapping out of the bar. */}
       <Breadcrumb className="min-w-0">
         <BreadcrumbList className="flex-nowrap gap-2">
-          <BreadcrumbItem className="min-w-0 shrink-0">
-            {project ? (
-              <ProjectMenu variant="crumb" current={project} />
-            ) : (
-              <BreadcrumbPage>{route === "plugins" ? "Plugins" : "Projects"}</BreadcrumbPage>
-            )}
-          </BreadcrumbItem>
           {trail.map((c, i) => (
             <React.Fragment key={i}>
-              {/* Slashes, so the workspace chevron is the only one in the trail. */}
-              <BreadcrumbSeparator className="text-muted-foreground/50">/</BreadcrumbSeparator>
+              {i > 0 && (
+                <BreadcrumbSeparator className="text-muted-foreground/50">/</BreadcrumbSeparator>
+              )}
               <BreadcrumbItem className="min-w-0">
                 {c.route && i < trail.length - 1 ? (
                   <BreadcrumbLink href={`#${c.route}`} className="truncate">
@@ -566,29 +479,29 @@ function DesktopTopbar({ route }: { route: string }) {
         </BreadcrumbList>
       </Breadcrumb>
       <div className="ml-auto flex shrink-0 items-center gap-1">
-        {/* Icon only until there’s room for the full field. */}
-        <Button
-          variant="outline"
-          size="sm"
-          aria-label="Search everything"
-          className="w-8 gap-2 px-0 text-muted-foreground lg:w-56 lg:justify-start lg:px-2.5"
-          onClick={() => setCommandOpen(true)}
-        >
-          <SearchIcon />
-          <span className="hidden lg:inline">Search everything</span>
-          <Kbd className="ml-auto hidden lg:inline-flex">{MOD_KEY}K</Kbd>
-        </Button>
-        <ThemeToggle />
+        {/* The inbox and search live in the sidebar. While it's closed, they're here. */}
+        {closed && !isInbox(route) && <InboxButton />}
+        {closed && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="Search everything"
+            className="text-muted-foreground"
+            onClick={() => setCommandOpen(true)}
+          >
+            <SearchIcon />
+          </Button>
+        )}
+        <TopbarSlot bar="desktop" />
       </div>
     </header>
   );
 }
 
 function MobileTopbar({ route }: { route: string }) {
-  const { setCommandOpen } = useStore();
   const project = useCurrentProject(route);
   return (
-    <header className="sticky top-[env(safe-area-inset-top,0px)] z-30 flex h-13 shrink-0 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur-md md:hidden">
+    <header className="@container/topbar sticky top-[env(safe-area-inset-top,0px)] z-30 flex h-13 shrink-0 items-center gap-2 border-b bg-background/90 px-3 backdrop-blur-md md:hidden">
       <a
         href="#projects"
         aria-label="All projects"
@@ -597,24 +510,11 @@ function MobileTopbar({ route }: { route: string }) {
         <CorpusMark className="size-5" />
       </a>
       {project ? (
-        <ProjectMenu variant="title" current={project} />
+        <ProjectMenu current={project} />
       ) : (
-        <span className="text-[15px] font-semibold tracking-tight">
-          {route === "plugins" ? "Plugins" : "Projects"}
-        </span>
+        <span className="text-[15px] font-semibold tracking-tight">{wholeInstallTitle(route)}</span>
       )}
-      <div className="ml-auto flex items-center">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          className="text-muted-foreground"
-          aria-label="Search"
-          onClick={() => setCommandOpen(true)}
-        >
-          <SearchIcon />
-        </Button>
-        <ThemeToggle className="size-9" />
-      </div>
+      <TopbarSlot bar="mobile" className="ml-auto shrink-0" />
     </header>
   );
 }
@@ -631,65 +531,17 @@ type Tab = {
 
 const COLS: Record<number, string> = { 3: "grid-cols-3", 4: "grid-cols-4", 5: "grid-cols-5" };
 
-/** Phone tabs follow the context: the dashboard, a design system, or a docs project. */
+/** Phone tabs are the same everywhere: the inbox, search, and the library tree in a sheet. */
 function MobileTabbar({ route }: { route: string }) {
-  const section = sectionOf(route);
-  const project = projectOf(route);
-  const docs = docsProjectOf(route);
   const { setOpenMobile } = useSidebar();
   const { setCommandOpen } = useStore();
-  const gaps = useOpenGaps();
-  const search: Tab = {
-    key: "search",
-    label: "Search",
-    icon: SearchIcon,
-    action: "search",
-    active: false,
-  };
-  const tabs: Tab[] =
-    project === "charged-ui"
-      ? [
-          { key: "overview", label: "Overview", icon: HouseIcon, active: section === "overview" },
-          {
-            key: "components",
-            label: "Components",
-            icon: ComponentIcon,
-            active: section === "components",
-          },
-          { key: "tokens", label: "Tokens", icon: SwatchBookIcon, active: section === "tokens" },
-          {
-            key: "agents",
-            label: "Agents",
-            icon: BotIcon,
-            active: section === "agents",
-            dot: gaps.length > 0,
-          },
-          {
-            key: "more",
-            label: "More",
-            icon: EllipsisIcon,
-            action: "more",
-            active: ["guidelines", "integrations", "workspace"].includes(section),
-          },
-        ]
-      : docs
-        ? [
-            { key: docs.id, label: "Overview", icon: HouseIcon, active: route === docs.id },
-            search,
-            { key: "projects", label: "Projects", icon: LayoutGridIcon, active: false },
-            {
-              key: "more",
-              label: "Pages",
-              icon: FileTextIcon,
-              action: "more",
-              active: route.startsWith(`${docs.id}-`),
-            },
-          ]
-        : [
-            { key: "projects", label: "Projects", icon: LayoutGridIcon, active: true },
-            search,
-            { key: "more", label: "More", icon: EllipsisIcon, action: "more", active: false },
-          ];
+  const inbox = useInbox();
+  const inInbox = isInbox(route);
+  const tabs: Tab[] = [
+    { key: "inbox", label: "Inbox", icon: InboxIcon, active: inInbox, dot: inbox.length > 0 },
+    { key: "search", label: "Search", icon: SearchIcon, action: "search", active: false },
+    { key: "more", label: "Library", icon: LibraryIcon, action: "more", active: !inInbox },
+  ];
   return (
     <nav
       aria-label="Primary"
@@ -737,196 +589,40 @@ function MobileTabbar({ route }: { route: string }) {
   );
 }
 
-function CommandMenu() {
-  const { commandOpen, setCommandOpen, setTheme, dark, setPendingDraft } = useStore();
-  const gaps = useOpenGaps();
-  const projects = useProjects();
-
-  React.useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
-        // Inside the docs editor, ⌘K makes a link instead.
-        if (e.target instanceof Element && e.target.closest("[data-docs-editor]")) return;
-        e.preventDefault();
-        setCommandOpen(true);
-      }
-    };
-    document.addEventListener("keydown", on);
-    return () => document.removeEventListener("keydown", on);
-  }, [setCommandOpen]);
-
-  const go = (route: string) => {
-    setCommandOpen(false);
-    navigate(route);
-  };
-
-  return (
-    <CommandDialog
-      open={commandOpen}
-      onOpenChange={setCommandOpen}
-      title="Search"
-      description="Search components, guidelines, tokens, and actions"
-      // shadcn pins the top at a third of the window, which sits a full list well below center.
-      // Instead, pin the top where a full-height menu is exactly centered (the input row is 2.75rem),
-      // so it opens centered and the input stays put while results filter.
-      // Phones keep it near the top, clear of the on-screen keyboard.
-      className="top-[calc(env(safe-area-inset-top,0px)+1rem)] [--command-list:min(60svh,420px)] sm:top-[calc(50svh-(var(--command-list)+2.75rem)/2)]"
-    >
-      <Command>
-        <CommandInput placeholder="Search pages, components, and tokens…" />
-        <CommandList className="max-h-(--command-list)">
-          <CommandEmpty>
-            Nothing matches. Agents asking the same thing would hit a gap too.
-          </CommandEmpty>
-          {gaps.length > 0 && (
-            <CommandGroup heading="Unanswered agent questions">
-              {gaps.map((q) => (
-                <CommandItem
-                  key={q.id}
-                  value={`gap ${q.text}`}
-                  onSelect={() => {
-                    setPendingDraft(q.id);
-                    go(`edit-${q.fileId}`);
-                  }}
-                >
-                  <PenLineIcon />
-                  {q.text}
-                  <CommandShortcut>{q.count}×</CommandShortcut>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          )}
-          <CommandGroup heading="Projects">
-            {projects.map((p) => (
-              <CommandItem key={p.id} value={`project ${p.name}`} onSelect={() => go(p.home)}>
-                {React.createElement(KIND_ICON[p.kind])}
-                {p.name}
-                <CommandShortcut>{KIND_LABEL[p.kind]}</CommandShortcut>
-              </CommandItem>
-            ))}
-            <CommandItem value="all projects dashboard" onSelect={() => go("projects")}>
-              <LayoutGridIcon />
-              All projects
-            </CommandItem>
-            <CommandItem
-              value="plugins claude codex cursor ai tools"
-              onSelect={() => go("plugins")}
-            >
-              <PlugIcon />
-              Plugins
-            </CommandItem>
-          </CommandGroup>
-          <CommandGroup heading="Components">
-            {components.map((c) => (
-              <CommandItem
-                key={c.id}
-                value={`component ${c.name} ${c.machine}`}
-                onSelect={() => go(`component-${c.id}`)}
-              >
-                <ComponentIcon />
-                {c.name}
-                <CommandShortcut className="font-mono">{c.machine}</CommandShortcut>
-              </CommandItem>
-            ))}
-          </CommandGroup>
-          <CommandGroup heading="Guidelines">
-            {guidelineFiles.map((g) => (
-              <CommandItem
-                key={g.id}
-                value={`guideline ${g.title}`}
-                onSelect={() => go(`guide-${g.id}`)}
-              >
-                <BookOpenIcon />
-                {g.title}
-              </CommandItem>
-            ))}
-          </CommandGroup>
-          {docsProjects.map((d) => (
-            <CommandGroup key={d.id} heading={d.name}>
-              {d.pages.map((p) => (
-                <CommandItem
-                  key={p.id}
-                  value={`page ${d.name} ${p.title} ${p.folder}`}
-                  onSelect={() => go(`${d.id}-${p.id}`)}
-                >
-                  <FileTextIcon />
-                  {p.title}
-                  <CommandShortcut>{p.folder}</CommandShortcut>
-                </CommandItem>
-              ))}
-            </CommandGroup>
-          ))}
-          <CommandGroup heading="Tokens">
-            {tokens
-              .filter((t) => t.group === "color")
-              .map((t) => (
-                <CommandItem
-                  key={t.id}
-                  value={`token ${t.id} ${t.value}`}
-                  onSelect={() => go("tokens")}
-                >
-                  <span className="size-3.5 rounded-[4px] border" style={{ background: t.value }} />
-                  <span className="font-mono text-[13px]">{t.id}</span>
-                  <CommandShortcut className="font-mono">{t.value}</CommandShortcut>
-                </CommandItem>
-              ))}
-          </CommandGroup>
-          <CommandSeparator />
-          <CommandGroup heading="Actions">
-            <CommandItem
-              value="copy mcp endpoint url"
-              onSelect={async () => {
-                setCommandOpen(false);
-                if (await copyText(workspace.mcp))
-                  toast.add({ title: "MCP endpoint copied", description: workspace.mcp });
-              }}
-            >
-              <CopyIcon />
-              Copy MCP endpoint
-            </CommandItem>
-            <CommandItem value="open llms.txt" onSelect={() => go("agents")}>
-              <ExternalLinkIcon />
-              View llms.txt
-            </CommandItem>
-            <CommandItem
-              value="toggle theme dark light"
-              onSelect={() => {
-                setTheme(dark ? "light" : "dark");
-                setCommandOpen(false);
-              }}
-            >
-              {dark ? <SunIcon /> : <MoonIcon />}
-              Switch to {dark ? "light" : "dark"} theme
-            </CommandItem>
-            <CommandItem value="appearance neutral palette" onSelect={() => go("workspace")}>
-              <PaletteIcon />
-              Change neutral palette
-            </CommandItem>
-          </CommandGroup>
-        </CommandList>
-      </Command>
-    </CommandDialog>
-  );
+/** ⌘B opens and closes the sidebar too, but not while somebody is typing. There it's for bold. */
+function keepTyping(event: React.KeyboardEvent) {
+  const field = (event.target as Element).closest("input, textarea, [contenteditable=true]");
+  if (field && event.key.toLowerCase() === "b" && (event.metaKey || event.ctrlKey))
+    event.stopPropagation();
 }
 
 export function AppShell({ route, children }: { route: string; children: React.ReactNode }) {
   return (
-    <SidebarProvider>
-      <AppSidebar route={route} />
-      {/*
+    <TopbarSlots>
+      <SidebarProvider
+        open={sidebarOpen.use()}
+        onOpenChange={sidebarOpen.set}
+        onKeyDown={keepTyping}
+      >
+        <AppSidebar route={route} />
+        <SidebarEdge />
+        {/*
         On desktop the content is a panel on the tinted canvas, like an app window, and scrolls on its own.
         It runs off the bottom of the screen, so only the top corners are rounded and text never meets a curve.
       */}
-      <SidebarInset
-        data-scroll-root
-        className="min-w-0 md:h-[calc(100svh-0.5rem)] md:overflow-y-auto md:ring-1 md:ring-black/[0.06] md:peer-data-[variant=inset]:mb-0 md:peer-data-[variant=inset]:rounded-b-none md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-0 dark:md:ring-white/[0.08]"
-      >
-        <DesktopTopbar route={route} />
-        <MobileTopbar route={route} />
-        <div className="flex-1 pb-24 md:pb-12">{children}</div>
-        <MobileTabbar route={route} />
-      </SidebarInset>
-      <CommandMenu />
-    </SidebarProvider>
+        <SidebarInset
+          data-scroll-root
+          className="min-w-0 md:h-[calc(100svh-0.5rem)] md:overflow-y-auto md:ring-1 md:ring-black/[0.06] md:peer-data-[variant=inset]:mb-0 md:peer-data-[variant=inset]:rounded-b-none dark:md:ring-white/[0.08]"
+        >
+          <DesktopTopbar route={route} />
+          <MobileTopbar route={route} />
+          <div className="flex-1 pb-24 md:pb-12">{children}</div>
+          <MobileTabbar route={route} />
+        </SidebarInset>
+        <SearchMenu route={route} />
+        <ChangesPanel />
+        <Shortcuts />
+      </SidebarProvider>
+    </TopbarSlots>
   );
 }

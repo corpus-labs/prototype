@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { handbookFixtures } from "./fixtures";
+import { pageFixtures } from "./fixtures";
 import {
   joinFrontmatter,
   readField,
@@ -10,7 +10,7 @@ import {
 } from "./frontmatter";
 
 describe("splitFrontmatter and joinFrontmatter", () => {
-  for (const [path, source] of handbookFixtures) {
+  for (const [path, source] of pageFixtures) {
     it(`round-trips ${path} exactly`, () => {
       expect(joinFrontmatter(splitFrontmatter(source))).toBe(source);
     });

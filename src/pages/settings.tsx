@@ -20,6 +20,7 @@ import {
   FieldSeparator,
   FieldSet,
   FieldLegend,
+  FieldTitle,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
@@ -39,14 +40,19 @@ import {
 } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
 import { ChoiceTile, CopyButton, PageHeader } from "@/components/common";
+import { SectionList } from "@/components/page-rail";
 import { workspace } from "@/data/workspace";
+import { tell } from "@/lib/page-actions";
+import { startOver } from "@/lib/start-over";
 import { useStore, type Base, type Provider, type Theme } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { modelLabel } from "@/pages/editor";
+import { AgentsSettings } from "@/pages/agents";
+import { IntegrationsSettings } from "@/pages/integrations";
+import { PluginsSettings } from "@/pages/plugins";
+import { modelLabel } from "@/lib/ai-models";
 
 function ToggleRow({
   id,
@@ -124,13 +130,35 @@ function General() {
         </Field>
         <Hosting />
         <Button
-          className="justify-self-start"
+          className="self-start"
           onClick={() => toast.add({ type: "success", title: "Settings saved" })}
         >
           Save changes
         </Button>
+        <FieldSeparator />
+        <SampleData />
       </FieldGroup>
     </FieldSet>
+  );
+}
+
+function SampleData() {
+  return (
+    <Field orientation="horizontal">
+      <FieldContent>
+        <FieldTitle>Sample data</FieldTitle>
+        <FieldDescription>
+          Acme, Inc is made up. What you write, add, and answer stays in this browser until you
+          start over.
+        </FieldDescription>
+      </FieldContent>
+      <Button
+        variant="outline"
+        onClick={() => tell("Everything is back the way it came", undefined, startOver())}
+      >
+        Start over
+      </Button>
+    </Field>
   );
 }
 
@@ -306,11 +334,11 @@ function AISettings() {
         </Field>
         <FieldSeparator />
         <ToggleRow
-          id="ai-editor"
-          title="Writing assistant in the editor"
-          description="Drafts sections and answers to agent questions for you to review."
-          checked={ai.editor}
-          onChange={(v) => setAI({ editor: v })}
+          id="ai-drafts"
+          title="Draft answers for the inbox"
+          description="When no page answers a question, your model drafts one from what the library knows. A person reviews it."
+          checked={ai.drafts}
+          onChange={(v) => setAI({ drafts: v })}
         />
         <ToggleRow
           id="ai-site"
@@ -580,10 +608,38 @@ function Appearance() {
   );
 }
 
-export function WorkspaceSettings() {
-  const [tab, setTab] = React.useState("ai");
+/**
+ * Every setting for the library on one screen, including how agents connect, which AI tools
+ * are installed, and where content comes from. Their old routes open this screen at their section.
+ */
+export function WorkspaceSettings({ focus }: { focus?: string }) {
+  const toLicense = () =>
+    document.getElementById("sec-license")?.scrollIntoView({ behavior: "smooth" });
+  React.useEffect(() => {
+    if (focus) document.getElementById(`sec-${focus}`)?.scrollIntoView();
+  }, [focus]);
+  const sections = [
+    { id: "general", label: "General", narrow: true, content: <General /> },
+    { id: "ai", label: "AI", narrow: true, content: <AISettings /> },
+    { id: "agents", label: "Agents and MCP", narrow: false, content: <AgentsSettings /> },
+    { id: "plugins", label: "Plugins", narrow: false, content: <PluginsSettings /> },
+    {
+      id: "integrations",
+      label: "Integrations",
+      narrow: false,
+      content: <IntegrationsSettings />,
+    },
+    {
+      id: "publishing",
+      label: "Publishing",
+      narrow: true,
+      content: <Publishing toLicense={toLicense} />,
+    },
+    { id: "license", label: "License", narrow: false, content: <License /> },
+    { id: "appearance", label: "Appearance", narrow: false, content: <Appearance /> },
+  ];
   return (
-    <div className="mx-auto w-full max-w-[920px] px-4 py-8 md:px-8 md:py-12">
+    <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
       <PageHeader
         title="Settings"
         description={
@@ -593,42 +649,32 @@ export function WorkspaceSettings() {
           </>
         }
       />
-      <Tabs value={tab} onValueChange={(v: string) => setTab(v)} className="mt-10">
-        <div className="-mx-4 overflow-x-auto px-4 md:mx-0 md:px-0">
-          <TabsList variant="line" className="w-full min-w-max justify-start border-b">
-            <TabsTrigger value="general" className="flex-none px-3">
-              General
-            </TabsTrigger>
-            <TabsTrigger value="ai" className="flex-none px-3">
-              AI
-            </TabsTrigger>
-            <TabsTrigger value="publishing" className="flex-none px-3">
-              Publishing
-            </TabsTrigger>
-            <TabsTrigger value="license" className="flex-none px-3">
-              License
-            </TabsTrigger>
-            <TabsTrigger value="appearance" className="flex-none px-3">
-              Appearance
-            </TabsTrigger>
-          </TabsList>
+      {/* Every setting on one page, with the list of sections beside it wherever there's room. */}
+      <div className="mt-10 grid gap-x-14 lg:grid-cols-[11rem_minmax(0,1fr)]">
+        <nav aria-label="Settings" className="hidden lg:sticky lg:top-20 lg:block lg:self-start">
+          <SectionList
+            sections={sections.map((sec) => ({ id: sec.id, text: sec.label, depth: 2 }))}
+          />
+        </nav>
+        <div className="min-w-0 divide-y max-lg:border-t">
+          {sections.map((sec) => (
+            <section
+              key={sec.id}
+              id={`sec-${sec.id}`}
+              aria-labelledby={`sec-${sec.id}-title`}
+              className="grid scroll-mt-16 gap-y-6 py-12 lg:first:pt-0"
+            >
+              <h2
+                id={`sec-${sec.id}-title`}
+                className="text-xl leading-snug font-semibold tracking-[-0.02em]"
+              >
+                {sec.label}
+              </h2>
+              <div className={cn("min-w-0", sec.narrow && "max-w-xl")}>{sec.content}</div>
+            </section>
+          ))}
         </div>
-        <TabsContent value="general" className="mt-6 max-w-xl">
-          <General />
-        </TabsContent>
-        <TabsContent value="ai" className="mt-6 max-w-xl">
-          <AISettings />
-        </TabsContent>
-        <TabsContent value="publishing" className="mt-6 max-w-xl">
-          <Publishing toLicense={() => setTab("license")} />
-        </TabsContent>
-        <TabsContent value="license" className="mt-6">
-          <License />
-        </TabsContent>
-        <TabsContent value="appearance" className="mt-6">
-          <Appearance />
-        </TabsContent>
-      </Tabs>
+      </div>
     </div>
   );
 }

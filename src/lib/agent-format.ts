@@ -1,5 +1,16 @@
-import { components, guidelineFiles, tokens, workspace, type ComponentDoc } from "@/data/workspace";
+import {
+  components,
+  guidelineFiles,
+  tokens,
+  workspace,
+  type ComponentDoc,
+  type DocPage,
+  type DocsProject,
+} from "@/data/workspace";
 import { parseMdx, slug } from "@/lib/mdx-lite";
+import { componentOf, includeSnippet } from "@/lib/preview-props";
+import { readField, splitFrontmatter } from "@core/markdown/frontmatter";
+import { parseMarkdown, plainText } from "@core/markdown/parse";
 
 export type Line = {
   text: string;
@@ -11,62 +22,17 @@ export type Ctx = { resolved: string[] };
 
 const tokenValue = (id: string) => tokens.find((t) => t.id === id)?.value ?? "";
 
-export function includeSnippet(machine: string, args: Record<string, string>) {
-  const parts = Object.entries(args).map(([k, v]) => `${k}: '${v}'`);
-  // No arguments means no empty `{  }` either.
-  if (!parts.length) return `{{ include('${machine}') }}`;
-  return `{{ include('${machine}', { ${parts.join(", ")} }) }}`;
-}
-
-/** Sections added once an agent question has been answered and committed. */
-export function extraSections(c: ComponentDoc, ctx: Ctx) {
-  const out: {
-    key: string;
-    title: string;
-    rule: string;
-    body: string;
-    do: string;
-    dont: string;
-    preview?: string;
-  }[] = [];
-  if (c.id === "button" && ctx.resolved.includes("q-loading")) {
-    out.push({
-      key: "loading",
-      title: "Loading state",
-      rule: "MUST set loading: true while a request is in flight and keep the label unchanged.",
-      body: "Set `loading: true` while the request is in flight. Keep the label so the button keeps its width, and ignore repeat clicks until the request finishes.",
-      do: "Show the spinner beside “Save changes”.",
-      dont: "Replace the label with “Loading…” or hide the button.",
-      preview: "loading",
-    });
-  }
-  if (c.id === "card" && ctx.resolved.includes("q-nesting")) {
-    out.push({
-      key: "nesting",
-      title: "Nesting",
-      rule: "MUST NOT place a Card inside another Card. Use a list in the body slot.",
-      body: "Don’t put a Card inside another Card. Nested borders make the hierarchy hard to read. Use a list or a plain section inside the card body instead.",
-      do: "Show related items as a simple list in the body slot.",
-      dont: "Place a second bordered card inside the first.",
-    });
-  }
-  return out;
-}
-
-/** Every rule for a component, in the order agents receive them in Markdown. People see the same list. */
-export function componentRules(c: ComponentDoc, ctx: Ctx): string[] {
-  return [
-    ...(c.examples ?? []).map((e) => e.rule),
-    ...(c.agentRules ?? []).filter((r) => r.key === "usage").map((r) => r.text),
-    ...extraSections(c, ctx).map((x) => x.rule),
-    ...(c.agentRules ?? []).filter((r) => r.key === "a11y").map((r) => r.text),
-  ];
+/**
+ * Every rule for a component, in the order agents receive them in Markdown. People see the
+ * same list. They're the items of the Rules section in the component's MDX file.
+ */
+export function componentRules(c: ComponentDoc, _ctx: Ctx): string[] {
+  return c.rules ?? [];
 }
 
 export function componentLines(c: ComponentDoc, ctx: Ctx): Line[] {
   const L: Line[] = [];
   const add = (text: string, key?: string, kind?: Line["kind"]) => L.push({ text, key, kind });
-  const extras = extraSections(c, ctx);
 
   add(`# ${c.name}`, "summary", "h1");
   add("", "summary");
@@ -130,10 +96,10 @@ export function componentLines(c: ComponentDoc, ctx: Ctx): Line[] {
     add(`Don't: ${e.dont.title}. ${e.dont.caption}`, "dodont", "dont");
     e.dont.code.split("\n").forEach((x) => add(x, "dodont", "code"));
   });
-  extras.forEach((x) => {
+  // Sections beyond the usual ones, like an answer added from the inbox, as written.
+  c.sections?.forEach((section) => {
     add("");
-    add(`Do: ${x.do}`, x.key, "do");
-    add(`Don't: ${x.dont}`, x.key, "dont");
+    bodyLines(section.markdown).forEach((l) => L.push({ ...l, key: l.key ?? section.key }));
   });
 
   if (c.tokens?.length) {
@@ -150,7 +116,6 @@ export function componentLines(c: ComponentDoc, ctx: Ctx): Line[] {
 }
 
 export function componentJSON(c: ComponentDoc, ctx: Ctx): Line[] {
-  const extras = extraSections(c, ctx);
   const fields: [string, unknown, string][] = [
     ["id", c.machine, "summary"],
     ["name", c.name, "summary"],
@@ -159,11 +124,7 @@ export function componentJSON(c: ComponentDoc, ctx: Ctx): Line[] {
   ];
   if (c.whenToUse) fields.push(["use_when", c.whenToUse, "usage"]);
   if (c.whenNotToUse) fields.push(["avoid_when", c.whenNotToUse, "usage"]);
-  const rules = [
-    ...(c.examples ?? []).map((e) => e.rule),
-    ...(c.agentRules ?? []).map((r) => r.text),
-    ...extras.map((x) => x.rule),
-  ];
+  const rules = componentRules(c, ctx);
   if (rules.length) fields.push(["rules", rules, "rules"]);
   fields.push([
     "props",
@@ -202,66 +163,87 @@ export function componentJSON(c: ComponentDoc, ctx: Ctx): Line[] {
   return L;
 }
 
-/** MDX to plain Markdown for agents, keyed by section so both views line up. */
-export function guideLines(body: string): Line[] {
-  const blocks = parseMdx(body);
+/** The blocks written in MDX, which an agent gets as plain sentences and code. */
+const MDX_TAG = /^<(Do|Dont|Callout|Preview)\b/;
+
+/** One MDX block as lines any tool can read. */
+function mdxLines(source: string, key: string): Line[] {
   const L: Line[] = [];
-  for (const b of blocks) {
+  const add = (text: string, kind: Line["kind"]) => L.push({ text, key, kind });
+  for (const b of parseMdx(source)) {
     switch (b.t) {
-      case "front":
-        if (b.data.title) L.push({ text: `# ${b.data.title}`, key: "intro", kind: "h1" });
-        if (b.data.component)
-          L.push({ text: `component: ${b.data.component}`, key: "intro", kind: "meta" });
-        if (b.data.description) {
-          L.push({ text: "", key: "intro" });
-          L.push({ text: b.data.description, key: "intro" });
-        }
-        break;
-      case "h1":
-      case "h2":
-      case "h3":
-        L.push({ text: "" });
-        L.push({ text: `${b.t === "h3" ? "###" : "##"} ${b.text}`, key: b.key, kind: "h2" });
-        break;
-      case "p":
-        L.push({ text: "", key: b.key });
-        L.push({ text: b.text, key: b.key });
-        break;
-      case "ul":
-        b.items.forEach((x) => L.push({ text: `- ${x}`, key: b.key }));
-        break;
-      case "code":
-        b.text.split("\n").forEach((x) => L.push({ text: x, key: b.key, kind: "code" }));
-        break;
       case "do":
-        L.push({ text: `Do: ${b.title ? b.title + ". " : ""}${b.text}`, key: b.key, kind: "do" });
-        break;
       case "dont":
-        L.push({
-          text: `Don't: ${b.title ? b.title + ". " : ""}${b.text}`,
-          key: b.key,
-          kind: "dont",
-        });
+        add(`${b.t === "do" ? "Do" : "Don't"}: ${b.title ? `${b.title}. ` : ""}${b.text}`, b.t);
+        b.code?.text.split("\n").forEach((x) => add(x, "code"));
         break;
       case "preview": {
         const { component, ...rest } = b.attrs;
-        const c = components.find((x) => x.id === component);
-        L.push({ text: "", key: b.key });
-        L.push({
-          text: includeSnippet(c?.machine ?? `charged_ui:${component}`, rest),
-          key: b.key,
-          kind: "code",
-        });
+        const c = componentOf(component);
+        add(includeSnippet(c?.machine ?? `charged_ui:${component}`, rest, c?.props), "code");
         break;
       }
       case "callout":
-        L.push({ text: "", key: b.key });
-        L.push({ text: `> Note: ${b.text}`, key: b.key, kind: "note" });
+        add(`> Note: ${b.text}`, "note");
         break;
     }
   }
   return L;
 }
+
+/**
+ * A page's Markdown as it is in the file, line for line, keyed by section so both views line
+ * up. Tables, callouts, and code arrive whole. Only the blocks written in MDX are reworded.
+ */
+function bodyLines(body: string): Line[] {
+  const rows = body.replace(/\r\n/g, "\n").split("\n");
+  const L: Line[] = [];
+  let key = "intro";
+  let end = 0;
+  for (const node of parseMarkdown(rows.join("\n")).children ?? []) {
+    if (!node.position) continue;
+    const heading = node.type === "heading";
+    if (heading && node.depth !== 1) key = slug(plainText(node)) || key;
+    const from = node.position.start.line - 1;
+    // One blank line where the file has any, and none where it has none.
+    if (L.length && from > end) L.push({ text: "", key: heading ? undefined : key });
+    end = node.position.end.line;
+    const source = rows.slice(from, end);
+    const kind = heading
+      ? "h2"
+      : node.type === "code" || node.type === "table"
+        ? node.type
+        : undefined;
+    if (MDX_TAG.test(source[0].trim())) L.push(...mdxLines(source.join("\n"), key));
+    else source.forEach((text) => L.push({ text, key, kind }));
+  }
+  return L;
+}
+
+/** What an agent gets for a page: its title and description, then its Markdown. */
+export function pageLines(page: { title: string; description?: string; body: string }): Line[] {
+  const L: Line[] = [{ text: `# ${page.title}`, key: "intro", kind: "h1" }];
+  if (page.description)
+    L.push({ text: "", key: "intro" }, { text: page.description, key: "intro" });
+  const body = bodyLines(page.body);
+  return body.length ? [...L, { text: "", key: "intro" }, ...body] : L;
+}
+
+/** The same for a file with frontmatter, like a guideline's. */
+export function guideLines(file: string): Line[] {
+  const { lines, body } = splitFrontmatter(file);
+  return pageLines({
+    title: readField(lines, "title") ?? "",
+    description: readField(lines, "description"),
+    body,
+  });
+}
+
+/** A docs page at its address plus `.md`. */
+export const pageMarkdown = (page: Parameters<typeof pageLines>[0]) =>
+  pageLines(page)
+    .map((l) => l.text)
+    .join("\n");
 
 export function tokenLines(group?: string): Line[] {
   const L: Line[] = [{ text: "# Tokens", kind: "h1", key: "intro" }, { text: "" }];
@@ -352,6 +334,29 @@ export function llmsTxt(ctx: Ctx) {
   return lines.join("\n");
 }
 
+/** Where a docs page is on its published site, as Markdown. */
+export const markdownUrl = (project: DocsProject, page: DocPage) =>
+  `https://${project.site}/${page.path.replace(/^docs\//, "")}`;
+
+/** A docs project's llms.txt: every page, by folder, with where to read it. */
+export function docsLlmsTxt(project: DocsProject): string {
+  const folders = new Map<string, DocPage[]>();
+  for (const p of project.pages) folders.set(p.folder, [...(folders.get(p.folder) ?? []), p]);
+  return [
+    `# ${project.name}`,
+    "",
+    `> ${project.description} Every page is available as Markdown by adding .md to its URL.`,
+    ...[...folders].flatMap(([folder, pages]) => [
+      "",
+      `## ${folder}`,
+      ...pages.map(
+        (p) =>
+          `- [${p.title}](${markdownUrl(project, p)})${p.description ? `: ${p.description}` : ""}`,
+      ),
+    ]),
+  ].join("\n");
+}
+
 export function estimateTokens(lines: Line[]) {
   const chars = lines.reduce((n, l) => n + l.text.length + 1, 0);
   return Math.max(1, Math.round(chars / 3.8));
@@ -394,7 +399,7 @@ export function checkUsage(code: string): Issue[] {
   return issues;
 }
 
-export function searchDocs(query: string, ctx: Ctx, files: Record<string, string>) {
+export function searchDocs(query: string, _ctx: Ctx, files: Record<string, string>) {
   const q = query.toLowerCase().trim();
   if (!q) return [];
   const words = q.split(/\s+/).filter((w) => w.length > 2);
@@ -418,12 +423,6 @@ export function searchDocs(query: string, ctx: Ctx, files: Record<string, string
   guidelineFiles.forEach((g) => scan(`guidelines/${g.id}.md`, files[g.id] ?? g.body));
   for (const c of components) {
     if (files[c.id]) scan(`components/${c.id}.md`, files[c.id]);
-    extraSections(c, ctx).forEach((x) => {
-      const hay = (x.title + " " + x.body).toLowerCase();
-      const score = words.reduce((s, w) => s + (hay.includes(w) ? 1 : 0), 0) + 1;
-      if (score > 1)
-        hits.push({ source: `components/${c.id}.md`, heading: x.title, text: x.body, score });
-    });
   }
   const seen = new Set<string>();
   return hits

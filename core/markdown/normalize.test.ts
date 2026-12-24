@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { handbookFixtures } from "./fixtures";
+import { handbookFixtures, helpFixtures, pageFixtures } from "./fixtures";
 import { splitFrontmatter } from "./frontmatter";
 import { normalizeMarkdown } from "./normalize";
 
 describe("normalizeMarkdown", () => {
-  it("finds the six handbook pages", () => {
+  it("finds the handbook and help pages", () => {
     expect(handbookFixtures).toHaveLength(6);
+    expect(helpFixtures).toHaveLength(5);
   });
 
-  for (const [path, source] of handbookFixtures) {
+  for (const [path, source] of pageFixtures) {
     it(`leaves ${path} unchanged, since fixtures are stored in the house style`, () => {
       const { body } = splitFrontmatter(source);
       expect(normalizeMarkdown(body)).toBe(body);

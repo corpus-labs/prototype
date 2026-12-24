@@ -1,4 +1,5 @@
 import * as React from "react";
+import { z } from "zod";
 
 import {
   componentFiles,
@@ -7,6 +8,8 @@ import {
   initialCommits,
   type Commit,
 } from "@/data/workspace";
+import { kept } from "@/lib/shared";
+import { ago } from "@/lib/time";
 
 export type Theme = "system" | "light" | "dark";
 export type Base = "mist" | "neutral" | "zinc" | "stone" | "slate" | "gray";
@@ -26,7 +29,6 @@ type AI = {
   provider: Provider;
   model: string;
   key: string;
-  editor: boolean;
   site: boolean;
   drafts: boolean;
   perHour: number;
@@ -43,12 +45,10 @@ type Store = {
   files: Record<string, string>;
   saved: Record<string, string>;
   setFile: (id: string, body: string) => void;
-  commit: (input: { fileId: string; message: string; mode: "main" | "pr" }) => Commit;
+  commit: (input: CommitInput) => Commit;
   commits: Commit[];
   resolved: string[];
   inReview: string[];
-  pendingDraft: string | null;
-  setPendingDraft: (id: string | null) => void;
   ai: AI;
   setAI: (patch: Partial<AI>) => void;
   publishing: Publishing;
@@ -76,26 +76,85 @@ function write(key: string, value: string) {
   }
 }
 
-export function templateFor(id: string) {
+/** The frontmatter a component's page starts with, for one nobody has written yet. */
+export function newComponentFront(id: string): string[] {
   const c = components.find((x) => x.id === id);
-  if (!c) return "";
-  return `---
-component: ${c.machine}
-status: ${c.status}
----
-
-${c.summary}
-
-## When to use
-
-- 
-`;
+  return c ? [`component: ${c.machine}`, `status: ${c.status}`] : [];
 }
 
-function initialFiles() {
-  const files: Record<string, string> = { ...componentFiles };
-  for (const g of guidelineFiles) files[g.id] = g.body;
-  return files;
+/** Component and guideline files as the sample repository has them. */
+export const SAMPLE_FILES: Record<string, string> = {
+  ...componentFiles,
+  ...Object.fromEntries(guidelineFiles.map((g) => [g.id, g.body])),
+};
+
+/** What's been written and committed in this browser, on top of the sample repository. */
+const workSchema = z.object({
+  /** Files as they read now, where that differs from the last commit. */
+  files: z.record(z.string(), z.string()),
+  /** Files as last committed, where that differs from the sample. */
+  saved: z.record(z.string(), z.string()),
+  commits: z.array(
+    z.object({ sha: z.string(), message: z.string(), author: z.string(), at: z.number() }),
+  ),
+  resolved: z.array(z.string()),
+  inReview: z.array(z.string()),
+});
+type Work = z.infer<typeof workSchema>;
+
+export const work = kept<Work>("corpus.work", workSchema, {
+  files: {},
+  saved: {},
+  commits: [],
+  resolved: [],
+  inReview: [],
+});
+
+const without = (all: Record<string, string>, key: string) =>
+  Object.fromEntries(Object.entries(all).filter(([k]) => k !== key));
+
+/** A file as it was last committed. */
+const committed = (now: Work, id: string) => now.saved[id] ?? SAMPLE_FILES[id] ?? "";
+
+/** Writes a file here. Going back to what's committed leaves nothing to commit. */
+export function setFile(id: string, body: string) {
+  work.set((now) => ({
+    ...now,
+    files: body === committed(now, id) ? without(now.files, id) : { ...now.files, [id]: body },
+  }));
+}
+
+export type CommitInput = {
+  fileId: string;
+  message: string;
+  mode: "main" | "pr";
+  /** The text to commit, when it isn't in the file yet (the inbox adds it as it commits). */
+  body?: string;
+};
+
+/** The prototype's simulated commit. Phase 5 replaces it with a real one. */
+export function commit({ fileId, message, mode, body: text }: CommitInput): Commit {
+  const body = text ?? work.get().files[fileId] ?? committed(work.get(), fileId);
+  const done = { sha: nextSha(), message, author: "Mitch Kostelecky", at: Date.now() };
+  const answers: string[] = [];
+  if (fileId === "button" && /##\s+Loading state/i.test(body)) answers.push("q-loading");
+  if (fileId === "card" && /##\s+Nesting/i.test(body)) answers.push("q-nesting");
+  work.set((now) =>
+    mode === "main"
+      ? {
+          files: without(now.files, fileId),
+          saved: { ...now.saved, [fileId]: body },
+          commits: [done, ...now.commits],
+          resolved: [...new Set([...now.resolved, ...answers])],
+          inReview: now.inReview.filter((x) => !answers.includes(x)),
+        }
+      : {
+          ...now,
+          files: { ...now.files, [fileId]: body },
+          inReview: [...new Set([...now.inReview, ...answers])],
+        },
+  );
+  return { sha: done.sha, message, author: done.author, when: "Just now" };
 }
 
 // The viewer hosting the published page may set data-theme itself; "System"
@@ -131,10 +190,10 @@ function withoutTransitions(apply: () => void) {
   );
 }
 
-let shaSeed = 0x5c3a91;
 function nextSha() {
-  shaSeed = (shaSeed * 1103515245 + 12345) & 0x7fffffff;
-  return shaSeed.toString(16).padStart(7, "0").slice(0, 7);
+  return Math.floor(Math.random() * 0x10000000)
+    .toString(16)
+    .padStart(7, "0");
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
@@ -148,18 +207,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     read("corpus.reader", "people", ["people", "split", "agents"] as const),
   );
   const systemDark = useSystemDark();
-  const [files, setFiles] = React.useState<Record<string, string>>(initialFiles);
-  const [saved, setSaved] = React.useState<Record<string, string>>(initialFiles);
-  const [commits, setCommits] = React.useState<Commit[]>(initialCommits);
-  const [resolved, setResolved] = React.useState<string[]>([]);
-  const [inReview, setInReview] = React.useState<string[]>([]);
-  const [pendingDraft, setPendingDraft] = React.useState<string | null>(null);
+  const now = work.use();
+  const files = React.useMemo(() => {
+    const saved = { ...SAMPLE_FILES, ...now.saved };
+    return { saved, live: { ...saved, ...now.files } };
+  }, [now]);
   const [commandOpen, setCommandOpen] = React.useState(false);
   const [ai, setAIState] = React.useState<AI>({
     provider: "anthropic",
     model: "claude-sonnet-5-5",
     key: "sk-ant-api03-••••••••••••••••••••••••7f3Q",
-    editor: true,
     site: true,
     drafts: true,
     perHour: 20,
@@ -198,30 +255,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     write("corpus.reader", reader);
   }, [reader]);
 
-  const setFile = React.useCallback((id: string, body: string) => {
-    setFiles((f) => ({ ...f, [id]: body }));
-  }, []);
-
-  const commit = React.useCallback(
-    ({ fileId, message, mode }: { fileId: string; message: string; mode: "main" | "pr" }) => {
-      const body = files[fileId] ?? "";
-      const c: Commit = { sha: nextSha(), message, author: "Mitch Kostelecky", when: "Just now" };
-      const answers: string[] = [];
-      if (fileId === "button" && /##\s+Loading state/i.test(body)) answers.push("q-loading");
-      if (fileId === "card" && /##\s+Nesting/i.test(body)) answers.push("q-nesting");
-      if (mode === "main") {
-        setSaved((s) => ({ ...s, [fileId]: body }));
-        setCommits((list) => [c, ...list]);
-        setResolved((r) => Array.from(new Set([...r, ...answers])));
-        setInReview((r) => r.filter((x) => !answers.includes(x)));
-      } else {
-        setInReview((r) => Array.from(new Set([...r, ...answers])));
-      }
-      return c;
-    },
-    [files],
-  );
-
   const value: Store = {
     theme,
     setTheme: setThemeState,
@@ -230,15 +263,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setBase: setBaseState,
     reader,
     setReader: setReaderState,
-    files,
-    saved,
+    files: files.live,
+    saved: files.saved,
     setFile,
     commit,
-    commits,
-    resolved,
-    inReview,
-    pendingDraft,
-    setPendingDraft,
+    commits: [...now.commits.map((c) => ({ ...c, when: ago(c.at) })), ...initialCommits],
+    resolved: now.resolved,
+    inReview: now.inReview,
     ai,
     setAI: (patch) => setAIState((a) => ({ ...a, ...patch })),
     publishing,

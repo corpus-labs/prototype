@@ -1,0 +1,143 @@
+/*
+  What only the editor shows: hints, a picked block, a block being dragged, and the cards for
+  MDX blocks. The prose itself has its styles in index.css, which the published page shares.
+  The reference pulls in the theme this file's @apply rules borrow from.
+*/
+@reference "../../index.css";
+
+@layer components {
+  /*
+    What ProseMirror needs to work, from its own stylesheet. That file sits outside every layer
+    and brings fixed blues with it, so nothing here could override it.
+  */
+  .ProseMirror {
+    @apply relative wrap-break-word whitespace-break-spaces [font-variant-ligatures:none];
+  }
+  .ProseMirror-hideselection {
+    caret-color: transparent;
+  }
+  .ProseMirror-hideselection ::selection {
+    background: transparent;
+  }
+  img.ProseMirror-separator {
+    @apply m-0! inline! border-none!;
+  }
+  /* Where the cursor waits between two blocks that hold no text. */
+  .ProseMirror-gapcursor {
+    @apply pointer-events-none absolute hidden;
+  }
+  .ProseMirror-focused .ProseMirror-gapcursor {
+    @apply block;
+  }
+  .ProseMirror-gapcursor::after {
+    content: "";
+    @apply absolute -top-0.5 block w-5 border-t border-foreground;
+    animation: gap-blink 1.1s steps(2, start) infinite;
+  }
+
+  /* As in Notion, the space under the last block is still the page: a click there starts a line. */
+  .docs-prose.ProseMirror {
+    @apply min-h-[30svh] pb-[14svh];
+  }
+  /* Except where the text is one part of a screen, like an answer in the inbox. */
+  [data-inline] .docs-prose.ProseMirror {
+    @apply min-h-0 pb-0;
+  }
+  .is-starting .docs-prose.ProseMirror {
+    @apply min-h-0 pb-12;
+  }
+  /* The page goes on under the text, so the room to click under it is only a line. */
+  .has-more-below .docs-prose {
+    @apply min-h-0 pb-7;
+  }
+  .docs-prose.ProseMirror a {
+    @apply cursor-pointer;
+  }
+
+  /* What an empty line is for. Headings always say so, a line of text while the cursor is in it. */
+  .docs-prose .is-empty::before {
+    content: attr(data-placeholder);
+    @apply pointer-events-none float-left hidden h-0 text-muted-foreground/55;
+  }
+  .docs-prose .is-empty.is-blank::before,
+  .docs-prose.ProseMirror-focused .is-empty::before {
+    @apply block;
+  }
+
+  /*
+    A block with its menu open, or selected whole with Escape. The shadow makes the tint a
+    little larger than the block without moving anything.
+  */
+  .docs-prose .is-picked,
+  .docs-prose .ProseMirror-selectednode:not(img) {
+    --pick: color-mix(in oklch, var(--foreground) 6%, transparent);
+    @apply rounded-[3px] bg-(--pick) shadow-[0_0_0_5px_var(--pick)] outline-none;
+  }
+  .docs-prose li.is-picked,
+  .docs-prose li.ProseMirror-selectednode {
+    @apply shadow-[0_0_0_3px_var(--pick)];
+  }
+  .docs-prose .docs-code:is(.is-picked, .ProseMirror-selectednode),
+  .docs-prose .docs-callout:is(.is-picked, .ProseMirror-selectednode),
+  .docs-prose .docs-table:is(.is-picked, .ProseMirror-selectednode) {
+    @apply rounded-xl;
+  }
+  .docs-prose .docs-mdx-card:is(.is-picked, .ProseMirror-selectednode) {
+    @apply rounded-lg shadow-[0_0_0_8px_var(--pick)];
+  }
+  /* A rule is one pixel tall, so the tint needs more room. */
+  .docs-prose hr:is(.is-picked, .ProseMirror-selectednode) {
+    @apply shadow-[0_0_0_7px_var(--pick)];
+  }
+  .docs-prose .is-dragging {
+    @apply opacity-35;
+  }
+  /* The copy of a block that follows the pointer while it's dragged. */
+  .docs-editor-ghost {
+    @apply pointer-events-none fixed top-0 left-0 z-60 max-h-56 overflow-hidden opacity-70;
+  }
+  .docs-editor-ghost > * {
+    @apply m-0!;
+  }
+  /* The line shown where a dragged file would land. */
+  .docs-editor-drop-line {
+    @apply z-30 rounded-full;
+  }
+  [data-page-over] .docs-editor-drop-line {
+    @apply hidden!;
+  }
+
+  /* Cells chosen by dragging over them. */
+  .docs-prose .selectedCell {
+    background: color-mix(in oklch, var(--foreground) 9%, transparent);
+  }
+  .docs-prose img.ProseMirror-selectednode {
+    @apply ring-3 ring-ring/50;
+  }
+
+  /* A design system page's block. Its fields are for typing in, and the rest of it is a picture. */
+  .docs-mdx-card {
+    @apply select-none;
+  }
+  .docs-mdx-card textarea {
+    @apply select-text;
+  }
+
+  /* The editor's own text selections and caret, in theme tokens. */
+  .docs-prose:not(.ProseMirror-hideselection) {
+    caret-color: var(--foreground);
+  }
+  /* A whole block is selected, so its letters aren't. */
+  .docs-prose .ProseMirror-selectednode ::selection {
+    background: transparent;
+  }
+  .docs-prose ::selection {
+    background: color-mix(in oklch, var(--foreground) 14%, transparent);
+  }
+}
+
+@keyframes gap-blink {
+  to {
+    visibility: hidden;
+  }
+}

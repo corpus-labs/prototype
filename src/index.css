@@ -347,35 +347,48 @@ body::before {
 */
 @layer components {
   .docs-prose {
-    @apply max-w-[72ch] text-[15px] leading-relaxed text-pretty text-foreground outline-none;
+    @apply max-w-[72ch] text-[15px] leading-relaxed text-pretty wrap-break-word text-foreground outline-none;
   }
   .docs-prose > * + * {
-    @apply mt-5;
+    @apply mt-4;
   }
   .docs-prose h1 {
     @apply mt-12 text-[26px] leading-tight font-semibold tracking-[-0.025em];
   }
   .docs-prose h2 {
-    @apply mt-10 text-xl leading-snug font-semibold tracking-[-0.02em];
+    @apply mt-11 text-xl leading-snug font-semibold tracking-[-0.02em];
   }
-  .docs-prose h3,
+  .docs-prose h3 {
+    @apply mt-8 text-[17px] leading-snug font-semibold tracking-[-0.012em];
+  }
   .docs-prose h4 {
-    @apply mt-8 text-[17px] font-semibold;
+    @apply mt-7 font-semibold;
+  }
+  .docs-prose :is(h2, h3, h4) + * {
+    @apply mt-3;
   }
   .docs-prose > :first-child {
     @apply mt-0;
   }
+  /* A link to a heading stops below the top bar. */
+  .docs-prose :is(h1, h2, h3, h4, h5, h6) {
+    @apply scroll-mt-20;
+  }
   .docs-prose ul {
-    @apply list-disc pl-5;
+    @apply list-disc pl-6;
   }
   .docs-prose ol {
-    @apply list-decimal pl-5;
+    @apply list-decimal pl-6;
   }
-  .docs-prose li + li {
-    @apply mt-2;
+  .docs-prose ul ul {
+    list-style-type: circle;
+  }
+  .docs-prose li + li,
+  .docs-prose li > :is(ul, ol) {
+    @apply mt-1.5;
   }
   .docs-prose li::marker {
-    @apply text-muted-foreground/60;
+    @apply text-muted-foreground/70 tabular-nums;
   }
   .docs-prose li > p {
     @apply m-0;
@@ -386,7 +399,7 @@ body::before {
   }
   .docs-prose li[data-item-type="task"]::before {
     content: "";
-    @apply absolute top-[0.32em] -left-[1.45em] size-[15px] cursor-pointer rounded-[4px] border-[1.5px] border-foreground/30 bg-background transition-colors;
+    @apply absolute top-[0.28em] -left-[1.5em] size-4 cursor-pointer rounded-[4.5px] border-[1.5px] border-foreground/35 bg-background transition-colors hover:border-foreground/60 hover:bg-accent;
   }
   .docs-prose li[data-item-type="task"][data-checked="true"]::before {
     @apply border-foreground bg-foreground;
@@ -394,20 +407,15 @@ body::before {
   /* The tick is a mask filled with the page color, so it reads in light and dark. */
   .docs-prose li[data-item-type="task"][data-checked="true"]::after {
     content: "";
-    @apply pointer-events-none absolute top-[0.32em] -left-[1.45em] size-[15px] bg-background;
-    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 8.5 2.5 2.5L12 5.5'/%3E%3C/svg%3E")
+    @apply pointer-events-none absolute top-[0.28em] -left-[1.5em] size-4 bg-background;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.4 8.4 2.4 2.4 4.8-5.2'/%3E%3C/svg%3E")
       center / 100% no-repeat;
   }
   .docs-prose li[data-item-type="task"][data-checked="true"] > p {
     @apply text-muted-foreground line-through decoration-muted-foreground/50;
   }
-  /* The hint on the empty line being typed in. */
-  .docs-prose p.is-empty::before {
-    content: attr(data-placeholder);
-    @apply pointer-events-none float-left h-0 text-muted-foreground/60;
-  }
   .docs-prose a {
-    @apply font-medium underline decoration-border underline-offset-4;
+    @apply font-medium underline decoration-foreground/25 underline-offset-4 transition-colors hover:decoration-foreground/70;
   }
   .docs-prose strong {
     @apply font-semibold;
@@ -416,39 +424,164 @@ body::before {
     @apply rounded-[5px] bg-muted px-1 py-0.5 font-mono text-[0.86em];
   }
   .docs-prose pre {
-    @apply overflow-x-auto rounded-lg border bg-muted/40 p-3.5 font-mono text-[12.5px] leading-relaxed;
+    @apply overflow-x-auto rounded-xl border bg-muted/40 p-4 font-mono text-[12.5px] leading-relaxed [scrollbar-width:thin];
   }
   .docs-prose pre code {
     @apply bg-transparent p-0 text-[1em];
   }
+  /* Code with a header: its language, and a button that copies it. */
+  .docs-code {
+    @apply overflow-hidden rounded-xl border bg-muted/40;
+  }
+  .docs-code-head {
+    @apply flex h-9 items-center pr-3.5 pl-4 text-xs text-muted-foreground select-none;
+  }
+  .docs-prose .docs-code pre {
+    @apply rounded-none border-0 bg-transparent pt-0.5;
+  }
   .docs-prose blockquote {
-    @apply border-l-2 pl-4 text-muted-foreground;
+    @apply border-l-2 border-foreground/20 pl-4 text-muted-foreground;
+  }
+  .docs-prose :is(blockquote, .docs-callout-body) > * + * {
+    @apply mt-3;
+  }
+  /* Callouts: GitHub's five kinds. Color only for the ones that are good news or a warning. */
+  .docs-callout {
+    @apply flex gap-3 rounded-xl bg-muted/60 py-3.5 pr-5 pl-4;
+  }
+  .docs-callout-icon {
+    @apply flex h-[1.625em] shrink-0 items-center select-none;
+  }
+  .docs-callout-body {
+    @apply min-w-0 flex-1;
+  }
+  .docs-callout[data-callout="tip"] {
+    @apply bg-good-soft;
+  }
+  .docs-callout[data-callout="important"] {
+    @apply bg-foreground/8;
+  }
+  .docs-callout[data-callout="warning"] {
+    @apply bg-warn-soft;
+  }
+  .docs-callout[data-callout="caution"] {
+    @apply bg-bad-soft;
+  }
+  .docs-callout code {
+    @apply bg-foreground/7;
   }
   .docs-prose hr {
-    @apply border-t;
+    @apply my-9 border-t;
+  }
+  .docs-prose img {
+    @apply max-w-full rounded-lg;
+  }
+  /* A wide table scrolls in its own box, so it never widens the page. */
+  .docs-table {
+    @apply overflow-x-auto [scrollbar-width:thin];
   }
   .docs-prose table {
-    @apply w-full border-collapse text-sm;
+    @apply w-full border-separate border-spacing-0 rounded-xl border text-sm leading-normal;
   }
-  .docs-prose th,
-  .docs-prose td {
-    @apply border px-3 py-2 text-left align-top;
+  .docs-prose :is(th, td) {
+    @apply min-w-26 border-r border-b px-3.5 py-2.5 text-left align-top last:border-r-0;
+  }
+  .docs-prose tbody tr:last-child > :is(th, td) {
+    @apply border-b-0;
   }
   .docs-prose th {
-    @apply font-medium;
+    @apply bg-muted/50 font-medium first:rounded-tl-xl last:rounded-tr-xl;
   }
+}
 
-  /* Toolbar and menus that Milkdown positions next to the cursor or selection. */
-  .docs-editor-float {
-    @apply absolute z-40;
+/*
+  Code syntax, kept quiet: comments recede, and strings, keywords, and names carry the only
+  color. The hues belong to the code, not the chrome, and lift in dark themes. `.code-colors`
+  is for code outside a page, like a page's own Markdown.
+*/
+@layer components {
+  :is(.docs-prose pre, .code-colors) {
+    --code-string: light-dark(oklch(46% 0.1 150), oklch(74% 0.09 150));
+    --code-keyword: light-dark(oklch(46% 0.11 300), oklch(76% 0.09 300));
+    --code-name: light-dark(oklch(44% 0.1 250), oklch(74% 0.08 250));
+    --code-tag: light-dark(oklch(48% 0.09 30), oklch(74% 0.08 30));
   }
-  .docs-editor-float[data-show="false"] {
-    @apply hidden;
+  :is(.docs-prose pre, .code-colors) .token {
+    &:is(.comment, .prolog, .doctype, .cdata, .punctuation) {
+      color: var(--muted-foreground);
+    }
+    &:is(.string, .char, .attr-value, .regex, .inserted, .url > .content) {
+      color: var(--code-string);
+    }
+    &:is(.keyword, .boolean, .number, .constant, .operator, .builtin) {
+      color: var(--code-keyword);
+    }
+    &:is(.function, .class-name, .maybe-class-name, .filter, .variable) {
+      color: var(--code-name);
+    }
+    &:is(.property, .tag, .selector, .attr-name, .deleted, .atrule) {
+      color: var(--code-tag);
+    }
+    /* Markdown: headings and bold as they'd read, addresses quiet. */
+    &:is(.title, .important, .bold) {
+      @apply font-semibold;
+      color: var(--foreground);
+    }
+    &.url {
+      color: var(--code-name);
+    }
+    &.code-snippet {
+      color: var(--code-string);
+    }
   }
 }
 
 @utility tabular {
   font-variant-numeric: tabular-nums;
+}
+
+/* Petals (see src/components/petals.tsx). They open on arrival. */
+@layer components {
+  .petal-bloom {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: petal-bloom 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+}
+@keyframes petal-bloom {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+
+/*
+  The agents' side of a page is ink in both themes: the same words people read on paper,
+  as a tool gets them. It sets the dark tokens for whatever is inside it.
+*/
+@layer components {
+  .ink {
+    color-scheme: dark;
+    --background: var(--base-950);
+    --foreground: var(--base-50);
+    --card: var(--base-950);
+    --card-foreground: var(--base-50);
+    --muted: var(--base-800);
+    --muted-foreground: var(--base-400);
+    --accent: var(--base-800);
+    --accent-foreground: var(--base-50);
+    --primary: var(--base-100);
+    --primary-foreground: var(--base-900);
+    --border: oklch(1 0 0 / 11%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: var(--base-500);
+    --good: var(--color-emerald-400);
+    --bad: var(--color-red-400);
+    --warn: var(--color-amber-400);
+    background: var(--background);
+    color: var(--foreground);
+    border-color: var(--border);
+  }
 }
 
 /* Set for two frames while the theme or palette changes (see withoutTransitions in store.tsx). */
@@ -463,8 +596,10 @@ body::before {
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }

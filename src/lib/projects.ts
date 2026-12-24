@@ -3,14 +3,14 @@ import {
   agentStats,
   components,
   docsProjectOf,
-  docsProjects,
   guidelineFiles,
-  questions,
   tokens,
   workspace,
   type DocPage,
   type ProjectKind,
 } from "@/data/workspace";
+import { useInbox } from "@/lib/inbox";
+import { useDocsProjects } from "@/lib/pages";
 import { useStore } from "@/lib/store";
 
 export type ProjectId = "charged-ui" | "handbook" | "help";
@@ -42,7 +42,12 @@ export const KIND_LABEL: Record<ProjectKind, string> = {
 };
 
 export function useProjects(): ProjectSummary[] {
-  const { resolved, commits } = useStore();
+  const { commits } = useStore();
+  const docs = useDocsProjects();
+  // Questions wait in the inbox, so the counts here fall as they're answered there.
+  const inbox = useInbox();
+  const openIn = (name: string) =>
+    inbox.filter((i) => i.kind === "question" && i.project === name).length;
   return [
     {
       id: "charged-ui",
@@ -54,7 +59,7 @@ export function useProjects(): ProjectSummary[] {
       home: "overview",
       requests: agentStats.week.reduce((a, b) => a + b, 0),
       requestsLabel: "Agent requests",
-      open: questions.filter((q) => q.status === "gap" && !resolved.includes(q.id)).length,
+      open: openIn(workspace.name),
       updated: commits[0].when,
       counts: [
         ["Components", components.length],
@@ -62,7 +67,7 @@ export function useProjects(): ProjectSummary[] {
         ["Guidelines", guidelineFiles.length],
       ],
     },
-    ...docsProjects.map((d): ProjectSummary => ({
+    ...docs.map((d): ProjectSummary => ({
       id: d.id,
       name: d.name,
       kind: d.kind,
@@ -72,7 +77,7 @@ export function useProjects(): ProjectSummary[] {
       home: d.id,
       requests: d.requests,
       requestsLabel: d.kind === "help-center" ? "Questions" : "Agent requests",
-      open: d.questions.filter((q) => q.status === "gap").length,
+      open: openIn(d.name),
       updated: d.updated,
       counts: [
         ["Pages", d.pages.length],
@@ -85,8 +90,9 @@ export function useProjects(): ProjectSummary[] {
 
 /** Which project a route belongs to. The projects dashboard belongs to none. */
 export function projectOf(route: string): ProjectId | null {
-  // The dashboard and plugins belong to the whole install, not one project.
-  if (route === "projects" || route === "plugins") return null;
+  // The dashboard, the inbox, and settings belong to the whole install, not one project.
+  const install = ["projects", "inbox", "plugins", "agents", "integrations", "workspace"];
+  if (install.includes(route) || route.startsWith("inbox-")) return null;
   return docsProjectOf(route)?.id ?? "charged-ui";
 }
 
@@ -96,8 +102,8 @@ export function useCurrentProject(route: string) {
 }
 
 /** Pages grouped by folder, in the order folders first appear. */
-export function foldersOf(pages: DocPage[]): [string, DocPage[]][] {
-  const out = new Map<string, DocPage[]>();
+export function foldersOf<P extends DocPage>(pages: P[]): [string, P[]][] {
+  const out = new Map<string, P[]>();
   for (const p of pages) out.set(p.folder, [...(out.get(p.folder) ?? []), p]);
   return [...out];
 }

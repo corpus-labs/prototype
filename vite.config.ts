@@ -11,14 +11,18 @@ export default defineConfig({
   staged: {
     "*": "vp check --fix",
   },
-  fmt: {},
+  fmt: {
+    // Content files keep the house Markdown style the editor writes (core/markdown/style.ts).
+    // A code formatter reads MDX as JSX and would reflow examples, so it leaves them alone.
+    ignorePatterns: ["fixtures/**/*.mdx"],
+  },
   plugins: lazyPlugins(() => [react(), tailwindcss(), ...(single ? [viteSingleFile()] : [])]),
   resolve: {
-    alias: {
-      "@": fileURLToPath(new URL("./src", import.meta.url)),
+    alias: [
+      { find: "@", replacement: fileURLToPath(new URL("./src", import.meta.url)) },
       // Framework-free code shared by the app and, from Phase 2, the server.
-      "@core": fileURLToPath(new URL("./core", import.meta.url)),
-    },
+      { find: "@core", replacement: fileURLToPath(new URL("./core", import.meta.url)) },
+    ],
   },
   build: single ? { assetsInlineLimit: 100_000_000 } : undefined,
 });

@@ -1,4 +1,5 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useFact, useReader } from "./fact";
 import { cn } from "./lib/utils";
 
 // The Corpus mark and wordmark, copied from the product (src/components/corpus-logo.tsx).
@@ -43,7 +44,7 @@ const DOT = {
   good: "bg-good",
   warn: "bg-warn",
   bad: "bg-bad",
-  off: "bg-neutral-300",
+  off: "bg-mist-300",
 } as const;
 
 /** The product's status dot: a small circle, then the words. */
@@ -65,197 +66,158 @@ export function Dot({
   );
 }
 
-/** A product screenshot, framed the way the product frames previews. */
-export function Shot({
-  src,
-  alt,
-  className,
-  imgClassName,
-  width,
-  height,
-}: {
-  src: string;
-  alt: string;
-  className?: string;
-  imgClassName?: string;
-  width: number;
-  height: number;
-}) {
-  return (
-    <div className={cn("shot overflow-hidden bg-white", className)}>
-      <img
-        src={src}
-        alt={alt}
-        width={width}
-        height={height}
-        loading="lazy"
-        decoding="async"
-        className={cn("block h-auto w-full", imgClassName)}
-      />
-    </div>
-  );
-}
+/** The page's column. Wide, so sections can be composed instead of stacked. */
+export const WRAP = "mx-auto w-full max-w-[1440px] px-5 sm:px-10";
 
-/** Section heading and lead, in the product's type scale. */
-export function Heading({
-  title,
-  lead,
-  className,
-}: {
-  title: ReactNode;
-  lead?: ReactNode;
-  className?: string;
-}) {
+export const BUTTON =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-ink font-medium text-white transition-colors hover:bg-mist-800 focus-visible:ring-4 focus-visible:ring-mist-300 focus-visible:outline-none disabled:bg-mist-300 disabled:text-mist-600";
+
+export function H2({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <div className={cn("max-w-[760px]", className)}>
-      <h2 className="text-[30px] leading-[1.12] font-semibold tracking-[-0.03em] text-balance sm:text-[40px]">
-        {title}
-      </h2>
-      {lead && (
-        <p className="mt-4 text-[17px] leading-[1.55] text-pretty text-muted sm:text-[19px]">
-          {lead}
-        </p>
+    <h2
+      className={cn(
+        "text-[clamp(36px,4.9vw,68px)] leading-[0.99] font-semibold tracking-[-0.045em] text-balance",
+        className,
       )}
-    </div>
+    >
+      {children}
+    </h2>
   );
 }
 
-/** A 14px stroke icon for the browser toolbar, in the style of the rest of the page. */
-function ToolbarIcon({ d, className }: { d: string[]; className?: string }) {
+export function Lead({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className={cn("size-3.5", className)}
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
+    <p
+      className={cn("text-[17px] leading-[1.55] text-pretty text-muted sm:text-[19px]", className)}
     >
-      {d.map((path) => (
-        <path key={path} d={path} />
+      {children}
+    </p>
+  );
+}
+
+/* The mark's geometry --------------------------------------------------------
+
+   The mark is one circle laid over four others that touch but don't overlap. Each
+   petal is what the middle circle shares with one of them, and the star is the part
+   that belongs to the middle circle alone. The page draws everything from that. */
+
+export type Corner = "tl" | "tr" | "br" | "bl";
+
+/** One petal each, on the mark's 48-unit grid. */
+export const PETALS: Record<Corner, string> = {
+  tl: "M0 24A24 24 0 0 1 24 0A24 24 0 0 1 0 24Z",
+  tr: "M24 0A24 24 0 0 1 48 24A24 24 0 0 1 24 0Z",
+  br: "M48 24A24 24 0 0 1 24 48A24 24 0 0 1 48 24Z",
+  bl: "M24 48A24 24 0 0 1 0 24A24 24 0 0 1 24 48Z",
+};
+
+const CORNERS: Corner[] = ["tl", "tr", "br", "bl"];
+
+/** The mark with only some petals filled in: which of the four a thing is about. */
+export function PartMark({ on, className }: { on: Corner[]; className?: string }) {
+  return (
+    <svg viewBox="-1 -1 50 50" className={cn("shrink-0", className)} aria-hidden>
+      {CORNERS.map((c) => (
+        <path
+          key={c}
+          d={PETALS[c]}
+          fill="currentColor"
+          className={cn("transition-opacity duration-300", !on.includes(c) && "opacity-[0.16]")}
+        />
       ))}
     </svg>
   );
 }
 
-const ICON = {
-  back: ["m12 19-7-7 7-7", "M19 12H5"],
-  forward: ["M5 12h14", "m12 5 7 7-7 7"],
-  reload: ["M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8", "M21 3v5h-5"],
+/** A single upright petal, the page's yes, partly, and no. */
+export function Petal({
+  fill = "full",
+  className,
+}: {
+  fill?: "full" | "half" | "none";
+  className?: string;
+}) {
+  // Two arcs of radius 12 meeting at the top and bottom, like the mark's petals.
+  const lens = "M5 1A12 12 0 0 1 5 17.97A12 12 0 0 1 5 1Z";
+  return (
+    <svg viewBox="0 0 10 19" className={cn("h-[18px] w-auto shrink-0", className)} aria-hidden>
+      <path d={lens} fill="none" stroke="currentColor" strokeWidth="1.1" />
+      {fill === "full" && <path d={lens} fill="currentColor" />}
+      {fill === "half" && <path d="M5 1A12 12 0 0 0 5 17.97Z" fill="currentColor" />}
+    </svg>
+  );
+}
+
+/** The visitor's sentence, as one more reader repeats it. */
+export function Said({ className }: { className?: string }) {
+  const { spoken } = useFact();
+  useReader();
+  return <span className={cn("said", className)}>{spoken}</span>;
+}
+
+/* Icons ---------------------------------------------------------------------- */
+
+const ICONS = {
+  chat: ["M21 11.5a8.4 8.4 0 0 1-12.2 7.5L3 21l2-5.8A8.4 8.4 0 1 1 21 11.5z"],
+  book: [
+    "M12 7v14",
+    "M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
+  ],
+  inbox: [
+    "M22 12h-6l-2 3h-4l-2-3H2",
+    "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z",
+  ],
+  file: ["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z", "M14 2v4a2 2 0 0 0 2 2h4"],
+  folder: [
+    "M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z",
+  ],
+  download: ["M12 3v12", "m7 10 5 5 5-5", "M4 20h16"],
   copy: [
     "M8 10a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2z",
     "M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2",
   ],
-};
+  check: ["M20 6 9 17l-5-5"],
+  plus: ["M12 5v14", "M5 12h14"],
+} as const;
 
-/**
- * The product in a browser window, after Geist's Browser component: window
- * buttons and history controls on the left, a pill address bar in the middle,
- * and the screenshot below. The screenshot already shows the app's tinted
- * canvas and white panel.
- */
-export function AppWindow({
-  src,
-  alt,
-  width,
-  height,
-  address,
-  className,
-}: {
-  src: string;
-  alt: string;
-  width: number;
-  height: number;
-  address: string;
-  className?: string;
-}) {
+export function Icon({ name, className }: { name: keyof typeof ICONS; className?: string }) {
   return (
-    <div
-      className={cn(
-        "overflow-hidden rounded-[14px] bg-neutral-50 shadow-[0_0_0_1px_rgb(0_0_0/0.08),0_2px_2px_rgb(0_0_0/0.04),0_32px_64px_-24px_rgb(0_0_0/0.18)]",
-        className,
-      )}
+    <svg
+      viewBox="0 0 24 24"
+      className={cn("size-4 shrink-0", className)}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
     >
-      <div className="flex items-center gap-4 border-b border-black/[0.06] bg-white px-4 py-2 md:gap-6 md:px-5 md:py-2.5">
-        <div className="flex flex-1 items-center gap-4">
-          <span className="flex gap-2" aria-hidden>
-            <span className="size-3 rounded-full bg-[#FE5F57]" />
-            <span className="size-3 rounded-full bg-[#FEBB2E]" />
-            <span className="size-3 rounded-full bg-[#26C941]" />
-          </span>
-          <span className="hidden items-center gap-4 text-neutral-500 md:flex">
-            <ToolbarIcon d={ICON.back} />
-            <ToolbarIcon d={ICON.forward} className="opacity-40" />
-            <ToolbarIcon d={ICON.reload} />
-          </span>
-        </div>
-        <div className="flex min-w-0 flex-[2] justify-center md:flex-1">
-          <span className="flex h-[34px] w-full max-w-xs items-center rounded-full border border-neutral-200 bg-neutral-50 pr-2.5 pl-4 text-[13px]">
-            <span className="min-w-0 flex-1 truncate text-center text-neutral-900">{address}</span>
-            <ToolbarIcon d={ICON.copy} className="size-3 text-neutral-500" />
-          </span>
-        </div>
-        <div className="hidden flex-1 md:block" />
-      </div>
-      <img
-        src={src}
-        alt={alt}
-        width={width}
-        height={height}
-        decoding="async"
-        className="block h-auto w-full"
-      />
-    </div>
+      {ICONS[name].map((d) => (
+        <path key={d} d={d} />
+      ))}
+    </svg>
   );
 }
 
-/**
- * The mark, tiled into a lattice: each mark sits half a tile off its neighbors, so
- * their petals interlock. Faded with a mask and kept pale, it's texture, not a picture.
- */
-export function Lattice({
-  className,
-  size = 72,
-  fade,
-}: {
-  className?: string;
-  /** One mark's width in pixels. */
-  size?: number;
-  /** CSS mask images that fade the lattice out. Several are intersected, so each one fades an edge. */
-  fade: string;
-}) {
-  // useId can contain characters that break url(#id) references.
-  const id = `lattice-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
-  const offsets = [
-    [0, 0],
-    [24, 24],
-    [-24, 24],
-    [24, -24],
-    [-24, -24],
-  ];
-  return (
-    <svg
-      aria-hidden
-      className={cn("pointer-events-none absolute inset-0 -z-10 size-full", className)}
-      style={{
-        maskImage: fade,
-        WebkitMaskImage: fade,
-        maskComposite: "intersect",
-        WebkitMaskComposite: "source-in",
-      }}
-    >
-      <defs>
-        <pattern id={id} width={size} height={size} patternUnits="userSpaceOnUse">
-          <g transform={`scale(${size / 48})`} className="fill-mist-200">
-            {offsets.map(([x, y]) => (
-              <path key={`${x} ${y}`} d={MARK} transform={`translate(${x} ${y})`} />
-            ))}
-          </g>
-        </pattern>
-      </defs>
-      <rect width="100%" height="100%" fill={`url(#${id})`} />
-    </svg>
-  );
+/* Hooks ----------------------------------------------------------------------- */
+
+export const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** True once `ref` has been on screen, and stays true. */
+export function useSeen<T extends Element>(amount = 0.4) {
+  const ref = useRef<T>(null);
+  const [seen, setSeen] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || seen) return;
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry.isIntersecting) setSeen(true);
+      },
+      { threshold: amount },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [amount, seen]);
+  return [ref, seen] as const;
 }

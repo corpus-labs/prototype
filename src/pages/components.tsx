@@ -1,12 +1,5 @@
 import * as React from "react";
-import {
-  CheckIcon,
-  CircleAlertIcon,
-  DownloadIcon,
-  PenLineIcon,
-  SearchIcon,
-  XIcon,
-} from "lucide-react";
+import { CircleAlertIcon, DownloadIcon, SearchIcon } from "lucide-react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -19,16 +12,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -37,41 +20,34 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { toast } from "@/components/ui/toast";
+import { ComponentThumb, CuiScope, PreviewOf } from "@/components/charged-ui";
 import {
-  CButton,
-  ComponentThumb,
-  CuiScope,
-  ExamplePreview,
-  type CButtonProps,
-} from "@/components/charged-ui";
-import {
-  AgentPane,
   CodeBlock,
   DocSection,
   Facts,
   PageHeader,
-  ReaderSwitch,
   SegmentedControl,
   StatusLabel,
+  ViewSwitch,
   linkClass,
   proseClass,
-  useEffectiveReader,
-  type Hover,
+  useViewMode,
 } from "@/components/common";
-import { components, questions, tokens, type ComponentDoc } from "@/data/workspace";
-import {
-  componentJSON,
-  componentLines,
-  componentRules,
-  extraSections,
-  includeSnippet,
-} from "@/lib/agent-format";
-import { Inline } from "@/lib/mdx-lite";
+import { PageMark } from "@/components/petals";
+import { PropControls, PropPanel } from "@/components/prop-controls";
+import { Missing, WrittenPage, type Part } from "@/components/written-page";
+import { components, tokens, type ComponentDoc } from "@/data/workspace";
+import { componentJSON, componentLines } from "@/lib/agent-format";
+import { PAGE_PARTS, partsOf, useComponentDocs, withWritten } from "@/lib/component-docs";
+import { useDesignTargets } from "@/lib/link-targets";
+import { joinFrontmatter, splitFrontmatter } from "@core/markdown/frontmatter";
+import { outline, type Heading } from "@core/markdown/outline";
+import { sampleAttrs, twigFor, type Attrs } from "@/lib/preview-props";
 import { navigate } from "@/lib/router";
-import { useStore } from "@/lib/store";
-import { cn } from "@/lib/utils";
+import { SAMPLE_FILES, newComponentFront, useStore } from "@/lib/store";
+import { componentParts } from "@/lib/templates";
+import { cn, listed } from "@/lib/utils";
 
 /* ---------------------------------------------------------------- Gallery */
 
@@ -79,17 +55,34 @@ export function ComponentsIndex() {
   const { dark } = useStore();
   const [query, setQuery] = React.useState("");
   const [status, setStatus] = React.useState("all");
-  const list = components.filter(
+  const [view, setView] = useViewMode("components");
+  const docs = useComponentDocs();
+  const list = docs.filter(
     (c) =>
       (status === "all" || c.status === status) &&
       (c.name + c.machine + c.category).toLowerCase().includes(query.toLowerCase()),
   );
 
+  // Categories in the order they first appear, each with its most requested component first.
+  const groups: [string, ComponentDoc[]][] = [];
+  for (const c of list) {
+    const g = groups.find(([name]) => name === c.category);
+    if (g) g[1].push(c);
+    else groups.push([c.category, [c]]);
+  }
+  for (const [, items] of groups) items.sort((x, y) => y.requests - x.requests);
+  const live = docs.filter((c) => c.status !== "deprecated");
+  const whole = live.filter((c) => !partsOf(c).includes(false)).length;
+
   return (
     <div className="mx-auto w-full max-w-[1120px] px-4 py-8 md:px-8 md:py-12">
       <PageHeader
         title="Components"
-        description="Props and slots sync from each component.yml. Everything else on a component page is written here."
+        description={
+          whole < live.length
+            ? `${whole} of ${live.length} pages are whole, with props, rules, examples, and accessibility. Each mark shows what a page still needs.`
+            : `All ${live.length} pages are whole, with props, rules, examples, and accessibility.`
+        }
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button variant="outline" />}>
@@ -123,120 +116,201 @@ export function ComponentsIndex() {
         }
       />
 
-      <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <InputGroup className="sm:max-w-72">
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            placeholder="Filter components"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </InputGroup>
-        <SegmentedControl
-          value={status}
-          onChange={setStatus}
-          aria-label="Status"
-          className="self-start sm:self-auto"
-          options={[
-            { value: "all", label: "All" },
-            { value: "stable", label: "Stable" },
-            { value: "beta", label: "Beta" },
-            { value: "deprecated", label: "Deprecated" },
-          ]}
-        />
+      <div className="@container mt-8">
+        <div className="flex flex-col gap-3 @2xl:flex-row @2xl:items-center @2xl:justify-between">
+          <InputGroup className="@md:max-w-72">
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              placeholder="Filter components"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </InputGroup>
+          <div className="flex flex-wrap items-center gap-2 self-start @2xl:self-auto">
+            <SegmentedControl
+              value={status}
+              onChange={setStatus}
+              aria-label="Status"
+              options={[
+                { value: "all", label: "All" },
+                { value: "stable", label: "Stable" },
+                { value: "beta", label: "Beta" },
+                { value: "deprecated", label: "Deprecated" },
+              ]}
+            />
+            <ViewSwitch value={view} onChange={setView} />
+          </div>
+        </div>
       </div>
 
-      <div className="mt-6 grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2 xl:grid-cols-3">
-        {list.map((c) => {
-          const noUsage = !c.whenToUse?.length && !c.agentRules?.length;
-          return (
-            <a
-              key={c.id}
-              href={`#component-${c.id}`}
-              className="group flex flex-col overflow-hidden rounded-xl border transition-colors outline-none hover:border-foreground/25 focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <CuiScope
-                dark={dark}
-                className={cn(
-                  "pointer-events-none flex h-40 items-center justify-center bg-(--cui-subtle) p-5",
-                  c.status === "deprecated" && "opacity-50 grayscale",
-                )}
+      {view === "grid" ? (
+        // One sheet of specimens in one frame, ruled like a page, not a card for each.
+        <div className="@container mt-6 overflow-hidden rounded-xl border">
+          <ul className="-mr-px -mb-px grid grid-cols-1 @md:grid-cols-2 @4xl:grid-cols-3">
+            {list.map((c) => {
+              const has = partsOf(c);
+              const missing = PAGE_PARTS.filter((_, i) => !has[i]);
+              const retired = c.status === "deprecated";
+              return (
+                <li key={c.id} className="min-w-0 border-r border-b">
+                  <a
+                    href={`#component-${c.id}`}
+                    className="group flex h-full flex-col transition-colors outline-none hover:bg-muted/60 focus-visible:bg-muted"
+                  >
+                    <CuiScope
+                      dark={dark}
+                      className={cn(
+                        "pointer-events-none flex h-44 items-center justify-center overflow-hidden bg-(--cui-subtle) p-5",
+                        retired && "opacity-50 grayscale",
+                      )}
+                    >
+                      <ComponentThumb id={c.id} />
+                    </CuiScope>
+                    <span className="flex flex-1 items-start gap-4 px-4 py-3.5">
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-baseline gap-x-3">
+                          <span className="text-[15px] font-medium">{c.name}</span>
+                          {c.status !== "stable" && (
+                            <StatusLabel
+                              status={c.status}
+                              className="text-[13px] text-muted-foreground"
+                            />
+                          )}
+                        </span>
+                        <span className="mt-0.5 block text-sm text-muted-foreground tabular">
+                          {retired
+                            ? `Replaced by ${components.find((x) => x.id === c.replacedBy)?.name}`
+                            : missing.length
+                              ? `Needs ${missing.join(", ").toLowerCase()}`
+                              : `${c.requests} agent requests this week`}
+                        </span>
+                      </span>
+                      {!retired && <PageMark has={has} className="mt-0.5 size-6" />}
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          {list.length === 0 && (
+            <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+              No components match “{query}”. Clear the filter to see all {components.length}.
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* An index by category: each category named once on the left, its components as rows beside it. */}
+          <div className="mt-6 divide-y border-y">
+            {groups.map(([category, items]) => (
+              <section
+                key={category}
+                aria-label={category}
+                className="grid gap-x-6 sm:grid-cols-[8rem_minmax(0,1fr)]"
               >
-                <ComponentThumb id={c.id} />
-              </CuiScope>
-              <div className="grid gap-1 border-t px-4 py-3.5">
-                <div className="flex items-baseline justify-between gap-3">
-                  <p className="truncate text-[15px] font-medium">{c.name}</p>
-                  <StatusLabel
-                    status={c.status}
-                    className="shrink-0 text-sm text-muted-foreground"
-                  />
-                </div>
-                <p className="text-sm text-muted-foreground">
-                  {c.status === "deprecated" ? (
-                    <>Replaced by {components.find((x) => x.id === c.replacedBy)?.name}</>
-                  ) : noUsage ? (
-                    <>
-                      <span className="text-warn">No usage guidance</span>,{" "}
-                      <span className="tabular">{c.requests} requests this week</span>
-                    </>
-                  ) : (
-                    <span className="tabular">{c.requests} agent requests this week</span>
-                  )}
-                </p>
-              </div>
-            </a>
-          );
-        })}
-        {list.length === 0 && (
-          <p className="col-span-full py-10 text-center text-sm text-muted-foreground">
-            No components match “{query}”. Clear the filter to see all {components.length}.
-          </p>
-        )}
-      </div>
+                <h2 className="pt-5 text-sm font-medium sm:sticky sm:top-12 sm:self-start sm:py-6">
+                  {category}
+                  <span className="ml-2 font-normal text-muted-foreground tabular">
+                    {items.length}
+                  </span>
+                </h2>
+                <ul className="divide-y">
+                  {items.map((c) => {
+                    const has = partsOf(c);
+                    const missing = PAGE_PARTS.filter((_, i) => !has[i]);
+                    const retired = c.status === "deprecated";
+                    return (
+                      <li key={c.id}>
+                        <a
+                          href={`#component-${c.id}`}
+                          className="group grid grid-cols-[minmax(0,1fr)] items-center gap-x-6 gap-y-3 py-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:grid-cols-[13rem_minmax(0,1fr)_8.5rem]"
+                        >
+                          <CuiScope
+                            dark={dark}
+                            className={cn(
+                              "pointer-events-none flex h-28 items-center justify-center overflow-hidden rounded-lg border bg-(--cui-subtle) transition-colors group-hover:border-foreground/25",
+                              retired && "opacity-50 grayscale",
+                            )}
+                          >
+                            <div className="scale-[0.8]">
+                              <ComponentThumb id={c.id} />
+                            </div>
+                          </CuiScope>
+                          <div className="min-w-0">
+                            <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                              <span className="text-[17px] font-semibold tracking-[-0.01em] decoration-foreground/30 underline-offset-4 group-hover:underline">
+                                {c.name}
+                              </span>
+                              <code className="font-mono text-xs text-muted-foreground">
+                                {c.machine}
+                              </code>
+                            </p>
+                            <p className="mt-1 line-clamp-2 max-w-[56ch] text-sm leading-relaxed text-pretty text-foreground/75">
+                              {c.summary}
+                            </p>
+                            {retired ? (
+                              <p className="mt-2 text-sm text-muted-foreground">
+                                Replaced by {components.find((x) => x.id === c.replacedBy)?.name}
+                              </p>
+                            ) : (
+                              <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+                                <PageMark has={has} className="size-[18px] text-foreground" />
+                                {missing.length
+                                  ? `Needs ${missing.join(", ").toLowerCase()}`
+                                  : "All four parts written"}
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex items-baseline gap-x-4 md:block md:self-stretch md:border-l md:pt-1 md:pl-6">
+                            <p className="flex items-baseline gap-1.5">
+                              <span className="text-xl leading-none font-semibold tracking-[-0.02em] tabular">
+                                {c.requests}
+                              </span>
+                              <span className="text-sm text-muted-foreground">requests</span>
+                            </p>
+                            <StatusLabel
+                              status={c.status}
+                              className="text-sm text-muted-foreground md:mt-2"
+                            />
+                          </div>
+                        </a>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+            {list.length === 0 && (
+              <p className="py-10 text-center text-sm text-muted-foreground">
+                No components match “{query}”. Clear the filter to see all {components.length}.
+              </p>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
-/* ---------------------------------------------------------------- Preview */
-
-function twigFor(
-  p: Required<Pick<CButtonProps, "variant" | "size" | "label">> & {
-    icon: boolean;
-    disabled: boolean;
-    loading: boolean;
-  },
-) {
-  const args: Record<string, string> = {};
-  if (p.variant !== "secondary") args.variant = p.variant;
-  if (p.size !== "md") args.size = p.size;
-  args.label = p.label;
-  if (p.icon) args.icon = "plus";
-  let s = includeSnippet("charged_ui:button", args);
-  const flags = [p.disabled && "disabled: true", p.loading && "loading: true"].filter(Boolean);
-  if (flags.length) s = s.replace(" }) }}", `, ${flags.join(", ")} }) }}`);
-  return s;
-}
-
-function htmlFor(p: {
-  variant: string;
-  size: string;
-  label: string;
-  icon: boolean;
-  disabled: boolean;
-  loading: boolean;
-}) {
-  const attrs = [`class="c-button c-button--${p.variant} c-button--${p.size}"`, `type="button"`];
-  if (p.loading) attrs.push(`aria-busy="true"`);
-  if (p.disabled) attrs.push("disabled");
-  const icon = p.loading
-    ? `\n  <span class="c-spinner" aria-hidden="true"></span>`
-    : p.icon
-      ? `\n  <svg class="c-icon" aria-hidden="true"><use href="#plus"></use></svg>`
-      : "";
-  return `<button ${attrs.join(" ")}>${icon}${icon ? "\n  " : ""}${p.label}${icon ? "\n" : ""}</button>`;
+/** The HTML a Button renders, for the pages that aren't Drupal's. */
+function buttonHTML(attrs: Attrs) {
+  const on = (name: string) => attrs[name] !== undefined && attrs[name] !== "false";
+  const tag = attrs.href ? "a" : "button";
+  const classes = `c-button c-button--${attrs.variant ?? "secondary"} c-button--${attrs.size ?? "md"}`;
+  const written = [`class="${classes}"`, attrs.href ? `href="${attrs.href}"` : `type="button"`];
+  if (on("loading")) written.push(`aria-busy="true"`);
+  if (on("disabled")) written.push("disabled");
+  const icon = on("loading")
+    ? `<span class="c-spinner" aria-hidden="true"></span>`
+    : on("icon") && `<svg class="c-icon" aria-hidden="true"><use href="#plus"></use></svg>`;
+  const inside = [icon, attrs.label ?? ""].filter(Boolean);
+  if (attrs.icon_position === "end") inside.reverse();
+  const open = `<${tag} ${written.join(" ")}>`;
+  return inside.length < 2
+    ? `${open}${inside.join("")}</${tag}>`
+    : [open, ...inside.map((line) => `  ${line}`), `</${tag}>`].join("\n");
 }
 
 /** A preview follows the app theme until someone flips it. */
@@ -290,9 +364,7 @@ function PreviewFrame({
           {children}
         </CuiScope>
         {controls && (
-          <div className="grid content-start gap-4 border-t p-4 lg:border-t-0 lg:border-l">
-            {controls}
-          </div>
+          <PropPanel className="border-t p-4 lg:border-t-0 lg:border-l">{controls}</PropPanel>
         )}
       </div>
       {code}
@@ -300,150 +372,62 @@ function PreviewFrame({
   );
 }
 
-const VARIANTS = (["primary", "secondary", "ghost", "danger"] as const).map((v) => ({
-  value: v,
-  label: v,
-}));
+/** The rules for a Button's label, checked as it's typed. */
+function labelProblem(name: string, label: string) {
+  if (name !== "label") return;
+  if (/^(click here|submit|ok|go)$/i.test(label.trim()))
+    return "Breaks a rule: say what happens, like “Save changes”.";
+  if (label.trim().split(/\s+/).length > 3) return "Breaks a rule: three words or fewer.";
+}
 
-/** Prop names are literal code, so the controls label them in mono. */
-const PROP_LABEL = "font-mono text-xs font-normal text-muted-foreground";
-
-function ButtonPlayground() {
+/** The component as it is, with every prop its schema lists to try, and the code for it. */
+function Playground({ c }: { c: ComponentDoc }) {
   const [canvasDark, setCanvasDark] = useCanvasTheme();
-  const [variant, setVariant] = React.useState<NonNullable<CButtonProps["variant"]>>("primary");
-  const [size, setSize] = React.useState<NonNullable<CButtonProps["size"]>>("md");
-  const [label, setLabel] = React.useState("Save changes");
-  const [icon, setIcon] = React.useState(false);
-  const [disabled, setDisabled] = React.useState(false);
-  const [loading, setLoading] = React.useState(false);
+  const [attrs, setAttrs] = React.useState(() => sampleAttrs(c.id));
   const [lang, setLang] = React.useState("Twig");
-  const state = { variant, size, label: label || "Button", icon, disabled, loading };
-  const labelWords = label.trim().split(/\s+/).filter(Boolean).length;
-  const vague = /^(click here|submit|ok|go)$/i.test(label.trim());
-
+  const isButton = c.id === "button";
   return (
     <PreviewFrame
       dark={canvasDark}
       onDarkChange={setCanvasDark}
       controls={
-        <>
-          <div className="grid gap-1.5">
-            <Label className={PROP_LABEL}>variant</Label>
-            <Select
-              items={VARIANTS}
-              value={variant}
-              onValueChange={(v) => v && setVariant(v as typeof variant)}
-            >
-              <SelectTrigger className="w-full font-mono text-xs" aria-label="variant">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {VARIANTS.map((v) => (
-                  <SelectItem key={v.value} value={v.value} className="font-mono text-xs">
-                    {v.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid gap-1.5">
-            <Label className={PROP_LABEL}>size</Label>
-            <ToggleGroup
-              variant="outline"
-              size="sm"
-              value={[size]}
-              onValueChange={(v: string[]) => v[0] && setSize(v[0] as typeof size)}
-              className="w-full"
-            >
-              {(["sm", "md", "lg"] as const).map((v) => (
-                <ToggleGroupItem key={v} value={v} className="flex-1 font-mono text-xs">
-                  {v}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-          <div className="grid gap-1.5">
-            <Label htmlFor="pg-label" className={PROP_LABEL}>
-              label
-            </Label>
-            <Input
-              id="pg-label"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              aria-invalid={vague || labelWords > 3 || undefined}
-            />
-            {(vague || labelWords > 3) && (
-              <p className="text-xs text-bad">
-                {vague
-                  ? "Breaks a rule: say what happens, like “Save changes”."
-                  : "Breaks a rule: three words or fewer."}
-              </p>
-            )}
-          </div>
-          <div className="grid gap-2.5">
-            {(
-              [
-                ["icon", icon, setIcon],
-                ["disabled", disabled, setDisabled],
-                ["loading", loading, setLoading],
-              ] as const
-            ).map(([name, value, set]) => (
-              <div key={name} className="flex items-center justify-between">
-                <Label htmlFor={`pg-${name}`} className={PROP_LABEL}>
-                  {name}
-                </Label>
-                <Switch
-                  id={`pg-${name}`}
-                  size="sm"
-                  checked={value}
-                  onCheckedChange={(v: boolean) => set(v)}
-                />
-              </div>
-            ))}
-          </div>
-        </>
+        <PropControls
+          component={c}
+          attrs={attrs}
+          onChange={setAttrs}
+          check={isButton ? labelProblem : undefined}
+        />
       }
       code={
         <FramedCode
-          code={lang === "Twig" ? twigFor(state) : htmlFor(state)}
+          code={isButton && lang === "HTML" ? buttonHTML(attrs) : twigFor(c, attrs)}
           header={
-            <SegmentedControl
-              value={lang}
-              onChange={setLang}
-              aria-label="Code language"
-              className="-ml-2"
-              options={[
-                { value: "Twig", label: "Twig" },
-                { value: "HTML", label: "HTML" },
-              ]}
-            />
+            isButton ? (
+              <SegmentedControl
+                value={lang}
+                onChange={setLang}
+                aria-label="Code language"
+                className="-ml-2"
+                options={[
+                  { value: "Twig", label: "Twig" },
+                  { value: "HTML", label: "HTML" },
+                ]}
+              />
+            ) : (
+              <span>Twig</span>
+            )
           }
           wrap
         />
       }
     >
-      <CButton {...state} />
-    </PreviewFrame>
-  );
-}
-
-function StaticPreview({ c }: { c: ComponentDoc }) {
-  const [canvasDark, setCanvasDark] = useCanvasTheme();
-  const variant = c.props.find((p) => p.name === "variant" || p.name === "tone");
-  const label = c.props.find(
-    (p) => p.name === "label" || p.name === "title" || p.name === "heading",
-  );
-  const args: Record<string, string> = {};
-  if (variant) args[variant.name] = variant.type.split(" | ")[0];
-  if (label) args[label.name] = "Example";
-  return (
-    <PreviewFrame
-      dark={canvasDark}
-      onDarkChange={setCanvasDark}
-      code={<FramedCode code={includeSnippet(c.machine, args)} header={<span>Twig</span>} wrap />}
-    >
-      <div className={cn(c.status === "deprecated" && "opacity-60")}>
-        <ComponentThumb id={c.id} />
+      <div
+        className={cn(
+          "pointer-events-none flex w-full justify-center",
+          c.status === "deprecated" && "opacity-60",
+        )}
+      >
+        <PreviewOf attrs={{ ...attrs, component: c.id }} />
       </div>
     </PreviewFrame>
   );
@@ -451,164 +435,22 @@ function StaticPreview({ c }: { c: ComponentDoc }) {
 
 /* ---------------------------------------------------------------- People */
 
-/** Which sections a component’s page shows. The page and its “On this page” list both read this. */
-function outline(c: ComponentDoc, resolved: string[]) {
-  const deprecated = c.status === "deprecated";
-  const rules = componentRules(c, { resolved });
-  const extras = extraSections(c, { resolved });
-  // Empty sections show as gaps to fill, except on deprecated components, where they’re left out.
-  const show = (has: boolean) => has || !deprecated;
-  const usage = show(!!(c.whenToUse?.length || c.whenNotToUse?.length));
-  const hasRules = show(rules.length > 0);
-  const examples = show(!!c.examples?.length);
-  const a11y = show(!!c.a11y?.length);
-  const toc: [string, string][] = [["preview", "Preview"]];
-  if (usage) toc.push(["usage", "Usage"]);
-  if (hasRules) toc.push(["rules", "Rules"]);
-  if (examples) toc.push(["dodont", "Do and don’t"]);
-  extras.forEach((x) => toc.push([x.key, x.title]));
-  toc.push(["props", "Props"]);
-  if (a11y) toc.push(["a11y", "Accessibility"]);
-  if (c.tokens?.length) toc.push(["tokens", "Tokens"]);
-  return { rules, extras, usage, hasRules, examples, a11y, toc };
-}
-
+/** What the schema says about the component, and what its page still needs. */
 function MetaRow({ c }: { c: ComponentDoc }) {
-  return (
-    <Facts
-      items={[
-        ["Status", <StatusLabel status={c.status} />],
-        ["Category", c.category],
-        ["Machine name", <code className="font-mono text-[13px]">{c.machine}</code>],
-        ["Updated", c.updated.toLowerCase()],
-      ]}
-    />
+  const has = partsOf(c);
+  const missing = PAGE_PARTS.filter((_, i) => !has[i]);
+  const facts: [string, React.ReactNode][] = [
+    ["Status", <StatusLabel status={c.status} />],
+    ["Category", c.category],
+    ["Machine name", <code className="font-mono text-[13px]">{c.machine}</code>],
+  ];
+  if (c.status === "deprecated") return <Facts className="mt-5" items={facts} />;
+  facts.push(
+    missing.length
+      ? ["Still needs", listed([...missing]).toLowerCase()]
+      : ["Agent requests", `${c.requests} this week`],
   );
-}
-
-const PROSE = proseClass;
-const BULLETS = cn(PROSE, "grid list-disc gap-2 pl-5 marker:text-muted-foreground/60");
-
-function UsageList({ title, items }: { title: string; items: string[] }) {
-  return (
-    <div>
-      <h3 className="text-sm font-semibold">{title}</h3>
-      <ul className={cn(BULLETS, "mt-3")}>
-        {items.map((x) => (
-          <li key={x}>
-            <Inline text={x} />
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-const KEYWORD = /^(MUST NOT|MUST|SHOULD NOT|SHOULD)\s+([\s\S]*)$/;
-
-/** Rules as agents get them. The keyword is literal text, so it’s set in mono and given its own column. */
-function RuleList({ rules }: { rules: string[] }) {
-  return (
-    <ul className="divide-y border-y">
-      {rules.map((rule) => {
-        const m = rule.match(KEYWORD);
-        return (
-          <li
-            key={rule}
-            className="grid grid-cols-[5.25rem_minmax(0,1fr)] items-baseline gap-x-4 py-3 sm:grid-cols-[6rem_minmax(0,1fr)]"
-          >
-            <span
-              className={cn(
-                "font-mono text-xs font-medium",
-                m?.[1].startsWith("MUST") ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              {m?.[1]}
-            </span>
-            <span className="text-[15px] leading-relaxed">
-              <Inline text={m ? m[2] : rule} />
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
-
-function DoDont({
-  kind,
-  title,
-  caption,
-  preview,
-  dark,
-}: {
-  kind: "do" | "dont";
-  title: string;
-  caption: string;
-  preview?: string;
-  dark: boolean;
-}) {
-  const good = kind === "do";
-  return (
-    <figure className="grid content-start gap-3">
-      {preview && (
-        <div className="overflow-hidden rounded-lg">
-          <CuiScope
-            dark={dark}
-            className="pointer-events-none flex min-h-36 items-center justify-center bg-(--cui-subtle) p-6"
-          >
-            <ExamplePreview name={preview} />
-          </CuiScope>
-          <div className={cn("h-0.5", good ? "bg-good" : "bg-bad")} />
-        </div>
-      )}
-      <figcaption
-        className={cn(
-          "text-sm leading-relaxed",
-          !preview && cn("border-l-2 pl-3", good ? "border-good" : "border-bad"),
-        )}
-      >
-        <span
-          className={cn(
-            // The word sets the baseline, so "Do" lines up with the title after it.
-            "inline-flex items-baseline gap-1 font-medium",
-            good ? "text-good" : "text-bad",
-          )}
-        >
-          {good ? (
-            <CheckIcon className="size-4 self-center" />
-          ) : (
-            <XIcon className="size-4 self-center" />
-          )}
-          {good ? "Do" : "Don’t"}
-        </span>
-        <span className="ml-1.5 font-medium">{title}</span>
-        <span className="mt-0.5 block text-muted-foreground">{caption}</span>
-      </figcaption>
-    </figure>
-  );
-}
-
-function MissingHint({ c, what }: { c: ComponentDoc; what: string }) {
-  return (
-    <div className="flex flex-col gap-3 rounded-lg bg-muted/60 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-sm">
-        <span className="font-medium">No {what} yet.</span>{" "}
-        <span className="text-muted-foreground">
-          Agents requested {c.name} {c.requests} times this week. Without {what}, they guess.
-        </span>
-      </p>
-      <Button
-        size="sm"
-        variant="outline"
-        className="shrink-0 self-start bg-background sm:self-auto"
-        onClick={() => navigate(`edit-${c.id}`)}
-      >
-        <PenLineIcon />
-        Write {what}
-      </Button>
-    </div>
-  );
+  return <Facts className="mt-5" items={facts} />;
 }
 
 function RelatedLinks({ ids }: { ids: string[] }) {
@@ -619,12 +461,8 @@ function RelatedLinks({ ids }: { ids: string[] }) {
   const missing = ids
     .filter((id) => !components.some((x) => x.id === id))
     .map((id) => id[0].toUpperCase() + id.slice(1).replace(/-/g, " "));
-  const names =
-    missing.length > 1
-      ? `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`
-      : missing[0];
   return (
-    <p className={PROSE}>
+    <p className={proseClass}>
       {documented.map((r, i) => (
         <React.Fragment key={r.id}>
           {i > 0 && ", "}
@@ -636,495 +474,264 @@ function RelatedLinks({ ids }: { ids: string[] }) {
       {documented.length > 0 && missing.length > 0 && ". "}
       {missing.length > 0 && (
         <span className="text-muted-foreground">
-          {names} {missing.length > 1 ? "aren’t" : "isn’t"} documented yet.
+          {listed(missing)} {missing.length > 1 ? "aren’t" : "isn’t"} documented yet.
         </span>
       )}
     </p>
   );
 }
 
-function ComponentPeople({
-  c,
-  hover,
-  onHover,
-}: {
-  c: ComponentDoc;
-  hover?: Hover;
-  onHover?: (h: Hover) => void;
-}) {
-  const { dark, resolved } = useStore();
-  const page = outline(c, resolved);
-  const link = { hover, onHover };
-
+/**
+ * A component's page. The preview, props, tokens, and related components come from its
+ * schema; between them, the written page is its MDX file in the shared editor, always
+ * editable, with its examples as cards.
+ */
+function ComponentPeople({ c, written }: { c: ComponentDoc; written: React.ReactNode }) {
   return (
-    <div>
-      <DocSection k="summary" {...link}>
-        <MetaRow c={c} />
+    <div className="grid gap-14">
+      <section id="sec-preview" className="scroll-mt-20">
+        <Playground key={c.id} c={c} />
+      </section>
+
+      <section aria-label="Written page" className="min-w-0">
+        {written}
+      </section>
+
+      <DocSection
+        k="props"
+        id="sec-props"
+        title="Props"
+        description={
+          <>
+            From <code className="font-mono text-[13px]">{c.file}</code>
+          </>
+        }
+      >
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="h-9 pl-0 text-xs font-medium text-muted-foreground">
+                Prop
+              </TableHead>
+              <TableHead className="hidden h-9 text-xs font-medium text-muted-foreground md:table-cell">
+                Default
+              </TableHead>
+              <TableHead className="h-9 pr-0 text-xs font-medium text-muted-foreground">
+                Description
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {c.props.map((p) => (
+              <TableRow key={p.name} className="hover:bg-transparent">
+                <TableCell className="py-3.5 pl-0 align-top">
+                  <div className="flex items-baseline gap-2">
+                    <code className="font-mono text-[13px] font-medium">{p.name}</code>
+                    {p.required && <span className="text-xs text-muted-foreground">Required</span>}
+                  </div>
+                  <div className="mt-1 max-w-48 font-mono text-xs whitespace-normal text-muted-foreground">
+                    {p.type}
+                  </div>
+                  {p.default && (
+                    <div className="mt-1 text-xs text-muted-foreground md:hidden">
+                      Default <code className="font-mono">{p.default}</code>
+                    </div>
+                  )}
+                </TableCell>
+                <TableCell className="hidden py-3.5 align-top font-mono text-xs text-muted-foreground md:table-cell">
+                  {p.default ?? ""}
+                </TableCell>
+                <TableCell className="py-3.5 pr-0 align-top text-sm whitespace-normal">
+                  {p.description}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {c.slots && (
+          <div className="mt-8">
+            <h3 className="text-sm font-semibold">Slots</h3>
+            <dl className="mt-3 grid gap-2 text-sm">
+              {c.slots.map((s) => (
+                <div key={s.name} className="flex gap-3">
+                  <dt>
+                    <code className="font-mono text-[13px] font-medium">{s.name}</code>
+                  </dt>
+                  <dd className="text-muted-foreground">{s.description}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
+        {c.id === "button" && (
+          <p className="mt-4 text-xs text-muted-foreground">
+            Agents asked “Is there a danger variant for Button?” 6 times. This table answered it.
+          </p>
+        )}
       </DocSection>
 
-      <div className="mt-8 grid gap-16">
-        <DocSection k="preview" id="sec-preview" {...link}>
-          {c.id === "button" ? <ButtonPlayground /> : <StaticPreview c={c} />}
-        </DocSection>
-
-        {page.usage && (
-          <DocSection k="usage" id="sec-usage" title="Usage" {...link}>
-            {c.whenToUse?.length || c.whenNotToUse?.length ? (
-              <div className="grid gap-8 sm:grid-cols-2">
-                {c.whenToUse?.length ? <UsageList title="When to use" items={c.whenToUse} /> : null}
-                {c.whenNotToUse?.length ? (
-                  <UsageList title="When not to use" items={c.whenNotToUse} />
-                ) : null}
-              </div>
-            ) : (
-              <MissingHint c={c} what="usage guidance" />
-            )}
-          </DocSection>
-        )}
-
-        {page.hasRules && (
-          <DocSection
-            k="rules"
-            id="sec-rules"
-            title="Rules"
-            description="Agents receive these word for word."
-            {...link}
-          >
-            {page.rules.length ? (
-              <RuleList rules={page.rules} />
-            ) : (
-              <MissingHint c={c} what="rules" />
-            )}
-          </DocSection>
-        )}
-
-        {page.examples && (
-          <DocSection k="dodont" id="sec-dodont" title="Do and don’t" {...link}>
-            {c.examples?.length ? (
-              <div className="grid gap-10">
-                {c.examples.map((e) => (
-                  <div key={e.key} className="grid gap-x-6 gap-y-8 sm:grid-cols-2">
-                    <DoDont kind="do" dark={dark} {...e.do} />
-                    <DoDont kind="dont" dark={dark} {...e.dont} />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <MissingHint c={c} what="examples" />
-            )}
-          </DocSection>
-        )}
-
-        {page.extras.map((x) => (
-          <DocSection
-            key={x.key}
-            k={x.key}
-            id={`sec-${x.key}`}
-            title={x.title}
-            description="Written to answer an agent question."
-            {...link}
-          >
-            <p className={PROSE}>
-              <Inline text={x.body} />
-            </p>
-            <div className="mt-6 grid gap-x-6 gap-y-8 sm:grid-cols-2">
-              <DoDont
-                kind="do"
-                dark={dark}
-                title={x.key === "loading" ? "Keep the label" : "List inside a card"}
-                caption={x.do}
-                preview={x.key === "loading" ? "loading-good" : "nesting-good"}
-              />
-              <DoDont
-                kind="dont"
-                dark={dark}
-                title={x.key === "loading" ? "Swap the label" : "Card in a card"}
-                caption={x.dont}
-                preview={x.key === "loading" ? "loading-bad" : "nesting-bad"}
-              />
-            </div>
-          </DocSection>
-        ))}
-
-        <DocSection
-          k="props"
-          id="sec-props"
-          title="Props"
-          description={
-            <>
-              From <code className="font-mono text-[13px]">{c.file}</code>
-            </>
-          }
-          {...link}
-        >
-          <Table>
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className="h-9 pl-0 text-xs font-medium text-muted-foreground">
-                  Prop
-                </TableHead>
-                <TableHead className="hidden h-9 text-xs font-medium text-muted-foreground md:table-cell">
-                  Default
-                </TableHead>
-                <TableHead className="h-9 pr-0 text-xs font-medium text-muted-foreground">
-                  Description
-                </TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {c.props.map((p) => (
-                <TableRow key={p.name} className="hover:bg-transparent">
-                  <TableCell className="py-3.5 pl-0 align-top">
-                    <div className="flex items-baseline gap-2">
-                      <code className="font-mono text-[13px] font-medium">{p.name}</code>
-                      {p.required && (
-                        <span className="text-xs text-muted-foreground">Required</span>
-                      )}
-                    </div>
-                    <div className="mt-1 max-w-48 font-mono text-xs whitespace-normal text-muted-foreground">
-                      {p.type}
-                    </div>
-                    {p.default && (
-                      <div className="mt-1 text-xs text-muted-foreground md:hidden">
-                        Default <code className="font-mono">{p.default}</code>
-                      </div>
-                    )}
-                  </TableCell>
-                  <TableCell className="hidden py-3.5 align-top font-mono text-xs text-muted-foreground md:table-cell">
-                    {p.default ?? ""}
-                  </TableCell>
-                  <TableCell className="py-3.5 pr-0 align-top text-sm whitespace-normal">
-                    {p.description}
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-          {c.slots && (
-            <div className="mt-8">
-              <h3 className="text-sm font-semibold">Slots</h3>
-              <dl className="mt-3 grid gap-2 text-sm">
-                {c.slots.map((s) => (
-                  <div key={s.name} className="flex gap-3">
-                    <dt>
-                      <code className="font-mono text-[13px] font-medium">{s.name}</code>
-                    </dt>
-                    <dd className="text-muted-foreground">{s.description}</dd>
-                  </div>
-                ))}
-              </dl>
-            </div>
-          )}
-          {c.id === "button" && (
-            <p className="mt-4 text-xs text-muted-foreground">
-              Agents asked “Is there a danger variant for Button?” 6 times. This table answered it.
-            </p>
-          )}
-        </DocSection>
-
-        {page.a11y && (
-          <DocSection k="a11y" id="sec-a11y" title="Accessibility" {...link}>
-            {c.a11y?.length ? (
-              <ul className={BULLETS}>
-                {c.a11y.map((x) => (
-                  <li key={x}>
-                    <Inline text={x} />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <MissingHint c={c} what="accessibility notes" />
-            )}
-          </DocSection>
-        )}
-
-        {c.tokens?.length ? (
-          <DocSection k="tokens" id="sec-tokens" title="Tokens" {...link}>
-            <ul className="grid gap-x-10 sm:grid-cols-2">
-              {c.tokens.map((id) => {
-                const t = tokens.find((x) => x.id === id);
-                return (
-                  <li key={id} className="flex items-center gap-3 border-b py-2.5">
-                    {t?.group === "color" ? (
-                      <span
-                        className="size-4 shrink-0 rounded-[5px] ring-1 ring-foreground/10 ring-inset"
-                        style={{ background: t.value }}
-                      />
-                    ) : (
-                      <span className="size-4 shrink-0" aria-hidden />
-                    )}
-                    <a
-                      href="#tokens"
-                      className="truncate font-mono text-[13px] underline-offset-4 hover:underline"
-                    >
-                      {id}
-                    </a>
-                    <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
-                      {t?.value}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          </DocSection>
-        ) : null}
-
-        {c.related?.length ? (
-          <DocSection k="related" title="Related" {...link}>
-            <RelatedLinks ids={c.related} />
-          </DocSection>
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-/** Which section sits under the top bar, for the “On this page” list. */
-function useScrollSpy(ids: string[]) {
-  const [active, setActive] = React.useState(ids[0]);
-  // A clicked section stays selected until the reader scrolls on their own.
-  const pinned = React.useRef<string | null>(null);
-  const key = ids.join(" ");
-
-  React.useEffect(() => {
-    const list = key.split(" ");
-    let frame = 0;
-    const measure = () => {
-      frame = 0;
-      if (pinned.current) return;
-      let current = list[0];
-      for (const id of list) {
-        const top = document.getElementById(`sec-${id}`)?.getBoundingClientRect().top;
-        if (top !== undefined && top <= 112) current = id;
-      }
-      // Short sections at the end never reach the top, so the end of the page selects the last one.
-      // On desktop the content panel scrolls; on phones the window does.
-      const panel = document.querySelector<HTMLElement>("[data-scroll-root]");
-      const inPanel = !!panel && panel.scrollHeight > panel.clientHeight;
-      const atEnd = inPanel
-        ? panel.scrollTop > 0 && panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 4
-        : window.scrollY > 0 &&
-          window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-      setActive(atEnd ? list[list.length - 1] : current);
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(measure);
-    };
-    const release = () => {
-      pinned.current = null;
-    };
-    measure();
-    const panel = document.querySelector<HTMLElement>("[data-scroll-root]");
-    panel?.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("scroll", schedule, { passive: true });
-    window.addEventListener("resize", schedule);
-    window.addEventListener("wheel", release, { passive: true });
-    window.addEventListener("touchstart", release, { passive: true });
-    window.addEventListener("keydown", release);
-    return () => {
-      cancelAnimationFrame(frame);
-      panel?.removeEventListener("scroll", schedule);
-      window.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("wheel", release);
-      window.removeEventListener("touchstart", release);
-      window.removeEventListener("keydown", release);
-    };
-  }, [key]);
-
-  const jump = React.useCallback((id: string) => {
-    pinned.current = id;
-    setActive(id);
-    document.getElementById(`sec-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, []);
-
-  return [active, jump] as const;
-}
-
-function Rail({ c }: { c: ComponentDoc }) {
-  const { resolved, setPendingDraft } = useStore();
-  const asked = questions.filter(
-    (q) => q.source?.route === `component-${c.id}` || q.fileId === c.id,
-  );
-  const sections = outline(c, resolved).toc;
-  const [active, jump] = useScrollSpy(sections.map(([k]) => k));
-  return (
-    <aside className="sticky top-20 hidden h-fit w-52 shrink-0 xl:block">
-      <p className="text-xs font-medium text-muted-foreground">On this page</p>
-      <ul className="mt-3 grid border-l">
-        {sections.map(([k, label]) => (
-          <li key={k}>
-            <button
-              type="button"
-              aria-current={active === k ? "location" : undefined}
-              className={cn(
-                "-ml-px w-full border-l py-1 pr-2 pl-3 text-left text-sm transition-colors outline-none focus-visible:bg-muted focus-visible:text-foreground",
-                active === k
-                  ? "border-foreground text-foreground"
-                  : "border-transparent text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-              )}
-              onClick={() => jump(k)}
-            >
-              {label}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-10">
-        <p className="text-xs font-medium text-muted-foreground">Agents</p>
-        <p className="mt-3 text-sm tabular">{c.requests} requests this week</p>
-        {asked.length > 0 && (
-          <ul className="mt-4 grid gap-4">
-            {asked.map((q) => {
-              const open = q.status === "gap" && !resolved.includes(q.id);
+      {c.tokens?.length ? (
+        <DocSection k="tokens" id="sec-tokens" title="Tokens">
+          <ul className="grid gap-x-10 sm:grid-cols-2">
+            {c.tokens.map((id) => {
+              const t = tokens.find((x) => x.id === id);
               return (
-                <li key={q.id} className="text-sm leading-snug">
-                  <p>{q.text}</p>
-                  <p className="mt-1 text-xs text-muted-foreground tabular">
-                    {q.count} times
-                    {q.status === "gap" &&
-                      (open ? (
-                        <span className="text-bad">, no answer yet</span>
-                      ) : (
-                        <span className="text-good">, answered now</span>
-                      ))}
-                  </p>
-                  {open && q.fileId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPendingDraft(q.id);
-                        navigate(`edit-${q.fileId}`);
-                      }}
-                      className="mt-1.5 rounded-sm text-xs font-medium underline decoration-border underline-offset-4 transition-colors outline-none hover:decoration-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-                    >
-                      Write the answer
-                    </button>
+                <li key={id} className="flex items-center gap-3 border-b py-2.5">
+                  {t?.group === "color" ? (
+                    <span
+                      className="size-4 shrink-0 rounded-[5px] ring-1 ring-foreground/10 ring-inset"
+                      style={{ background: t.value }}
+                    />
+                  ) : (
+                    <span className="size-4 shrink-0" aria-hidden />
                   )}
+                  <a
+                    href="#tokens"
+                    className="truncate font-mono text-[13px] underline-offset-4 hover:underline"
+                  >
+                    {id}
+                  </a>
+                  <span className="ml-auto shrink-0 font-mono text-xs text-muted-foreground">
+                    {t?.value}
+                  </span>
                 </li>
               );
             })}
           </ul>
-        )}
-      </div>
-    </aside>
+        </DocSection>
+      ) : null}
+
+      {c.related?.length ? (
+        <DocSection k="related" title="Related">
+          <RelatedLinks ids={c.related} />
+        </DocSection>
+      ) : null}
+    </div>
   );
 }
 
 /* ---------------------------------------------------------------- Detail */
 
+/** The page's opening paragraph is its summary, edited as the description under the title. */
+function splitSummary(body: string) {
+  // A page can be nothing but its summary, so the end of the file ends the paragraph too.
+  const m = body.match(/^(?![#<`>|-])(\S[^\n]*(?:\n(?!\n)[^\n]+)*)(?:\n\n|\s*$)/);
+  return m ? { summary: m[1], rest: body.slice(m[0].length) } : { summary: "", rest: body };
+}
+
+function joinSummary(summary: string, rest: string) {
+  return summary.trim() ? `${summary.trim()}\n\n${rest}` : rest;
+}
+
+/** Whether a page has any of the headings this part would add. */
+const startedIn = (headings: Heading[], part: Part) =>
+  outline(part.body).some((h) => headings.some((own) => own.id === h.id));
+
 export function ComponentDetail({ id }: { id: string }) {
-  const { reader, setReader, resolved } = useStore();
-  const mode = useEffectiveReader(reader);
+  const { resolved, files, saved, setFile } = useStore();
   const [format, setFormat] = React.useState("Markdown");
-  const [hover, setHover] = React.useState<Hover>({ key: null, from: null });
-  const c = components.find((x) => x.id === id);
-
-  if (!c) {
+  const pages = useDesignTargets();
+  const schema = components.find((x) => x.id === id);
+  if (!schema)
     return (
-      <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <p className="text-sm text-muted-foreground">There’s no component called “{id}”.</p>
-        <Button variant="outline" className="mt-4" onClick={() => navigate("components")}>
-          Back to components
-        </Button>
-      </div>
+      <Missing
+        title="There’s no component here"
+        about="Nothing in Charged UI has this address."
+        to="components"
+        action="See every component"
+      />
     );
-  }
 
-  const lines =
-    format === "JSON" ? componentJSON(c, { resolved }) : componentLines(c, { resolved });
-  const request = (
-    <>
-      <span className="text-muted-foreground">mcp</span> get_component{" "}
-      <span className="text-muted-foreground">{`{ "name": "${c.id}" }`}</span>
-    </>
+  const original = saved[id] ?? "";
+  const text = files[id] ?? original;
+  const changed = text !== original;
+  const { lines, body } = splitFrontmatter(text);
+  // A page nobody has written starts with what the schema already knows.
+  const front = text ? lines : newComponentFront(id);
+  // With no summary, the first line written on the page would be read back as one, and jump
+  // up out of the writer's hands. So words stay in the field they were typed in.
+  const [typed, setTyped] = React.useState({ summary: "", rest: "" });
+  const { summary, rest } =
+    joinSummary(typed.summary, typed.rest).trim() === body.trim() ? typed : splitSummary(body);
+  const write = (nextSummary: string, nextRest: string) => {
+    setTyped({ summary: nextSummary, rest: nextRest });
+    setFile(
+      id,
+      !original && !nextSummary.trim() && !nextRest.trim()
+        ? ""
+        : joinFrontmatter({ lines: front, body: joinSummary(nextSummary, nextRest) }),
+    );
+  };
+
+  // What people see and agents get, read from the text as it is now.
+  const c = withWritten(schema, text);
+  const has = partsOf(c);
+  const headings = outline(rest).filter((h) => h.depth < 4);
+  const parts = componentParts(id).filter(
+    // One that's been started has its heading, even with nothing under it yet.
+    (part) =>
+      !has[PAGE_PARTS.findIndex((name) => name === part.name)] && !startedIn(headings, part),
   );
+  const sections: Heading[] = [
+    { id: "preview", text: "Preview", depth: 2 },
+    ...headings,
+    { id: "props", text: "Props", depth: 2 },
+    ...(c.tokens?.length ? [{ id: "tokens", text: "Tokens", depth: 2 }] : []),
+  ];
 
   return (
-    <div
-      className={cn(
-        "mx-auto w-full px-4 py-8 md:px-8 md:py-12",
-        mode === "split" ? "max-w-[1480px]" : "max-w-[1180px]",
-      )}
-    >
-      <PageHeader
-        title={c.name}
-        description={c.summary}
-        actions={
+    <WrittenPage
+      project="charged-ui"
+      route={`component-${id}`}
+      path={`docs/components/${id}.mdx`}
+      updated={text !== (SAMPLE_FILES[id] ?? "") ? "Just now" : c.updated}
+      title={schema.name}
+      description={summary}
+      onDescription={(next) => write(next, rest)}
+      front={front}
+      body={rest}
+      onBody={(next) => write(summary, next)}
+      markdown={text}
+      pages={pages}
+      mdx
+      changed={changed}
+      sections={sections}
+      parts={c.status === "deprecated" ? [] : parts}
+      notice={
+        <>
+          <MetaRow c={c} />
+          {c.replacedBy && (
+            <Alert className="mt-6">
+              <CircleAlertIcon />
+              <AlertTitle>Deprecated</AlertTitle>
+              <AlertDescription>
+                Use{" "}
+                <a
+                  href={`#component-${c.replacedBy}`}
+                  className="font-medium text-foreground underline underline-offset-4"
+                >
+                  {components.find((x) => x.id === c.replacedBy)?.name}
+                </a>{" "}
+                instead. Agents are told the same thing.
+              </AlertDescription>
+            </Alert>
+          )}
+        </>
+      }
+      frame={(written) => <ComponentPeople c={c} written={written} />}
+      agent={{
+        lines: format === "JSON" ? componentJSON(c, { resolved }) : componentLines(c, { resolved }),
+        note: `What a coding agent receives when it asks for ${c.name}, built from the same file as this page.`,
+        request: (
           <>
-            <ReaderSwitch value={reader} onChange={setReader} />
-            <Button variant="outline" size="sm" onClick={() => navigate(`edit-${c.id}`)}>
-              <PenLineIcon />
-              Edit
-            </Button>
+            <span className="text-muted-foreground">mcp</span> get_component{" "}
+            <span className="text-muted-foreground">{`{ "name": "${c.id}" }`}</span>
           </>
-        }
-      />
-
-      {c.replacedBy && (
-        <Alert className="mt-6">
-          <CircleAlertIcon />
-          <AlertTitle>Deprecated</AlertTitle>
-          <AlertDescription>
-            Use{" "}
-            <a
-              href={`#component-${c.replacedBy}`}
-              className="font-medium text-foreground underline underline-offset-4"
-            >
-              {components.find((x) => x.id === c.replacedBy)?.name}
-            </a>{" "}
-            instead. Agents are told the same thing.
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <div className="mt-8">
-        {mode === "people" && (
-          <div className="flex gap-14">
-            <div className="min-w-0 flex-1">
-              <ComponentPeople c={c} />
-            </div>
-            <Rail c={c} />
-          </div>
-        )}
-        {mode === "agents" && (
-          <div className="grid gap-3">
-            <p className="max-w-[68ch] text-sm text-muted-foreground">
-              What a coding agent receives when it asks for {c.name}, built from the same source as
-              this page.
-            </p>
-            <AgentPane
-              request={request}
-              lines={lines}
-              formats={["Markdown", "JSON"]}
-              format={format}
-              onFormat={setFormat}
-            />
-          </div>
-        )}
-        {mode === "split" && (
-          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,0.92fr)] gap-8">
-            <div className="min-w-0">
-              <ComponentPeople c={c} hover={hover} onHover={setHover} />
-            </div>
-            <div className="min-w-0">
-              <AgentPane
-                className="sticky top-16 max-h-[calc(100svh-5.5rem)]"
-                request={request}
-                lines={lines}
-                hover={hover}
-                onHover={setHover}
-                formats={["Markdown", "JSON"]}
-                format={format}
-                onFormat={setFormat}
-              />
-              <p className="mt-2 px-1 text-xs text-muted-foreground">
-                Hover a section on either side to see its counterpart.
-              </p>
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+        ),
+        formats: ["Markdown", "JSON"],
+        format,
+        onFormat: setFormat,
+      }}
+    />
   );
 }

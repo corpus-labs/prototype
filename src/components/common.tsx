@@ -1,6 +1,14 @@
 import * as React from "react";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import { BookOpenTextIcon, BotIcon, CheckIcon, Columns2Icon, CopyIcon } from "lucide-react";
+import {
+  BookOpenTextIcon,
+  BotIcon,
+  CheckIcon,
+  Columns2Icon,
+  CopyIcon,
+  LayoutGridIcon,
+  Rows3Icon,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -21,6 +29,14 @@ export const linkClass =
 /** Running text: a readable line length at the prose size. */
 export const proseClass = "max-w-[68ch] text-[15px] leading-relaxed";
 
+/**
+ * A page's title beside its buttons, for use inside an @container. It stacks by the room it
+ * has rather than the window's width, because the sidebar takes a third of a tablet.
+ */
+export const headRowClass =
+  "flex flex-col gap-5 @2xl:flex-row @2xl:items-start @2xl:justify-between @2xl:gap-10";
+export const headActionsClass = "flex shrink-0 flex-wrap items-center gap-2 @2xl:pt-1.5";
+
 export function PageHeader({
   title,
   description,
@@ -39,8 +55,8 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <header className={cn("grid gap-6", className)}>
-      <div className="flex flex-col gap-5 md:flex-row md:items-start md:justify-between md:gap-10">
+    <header className={cn("@container grid gap-6", className)}>
+      <div className={headRowClass}>
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.03em] text-balance md:text-[32px]">
@@ -54,9 +70,7 @@ export function PageHeader({
             </p>
           )}
         </div>
-        {actions && (
-          <div className="flex shrink-0 flex-wrap items-center gap-2 md:pt-1.5">{actions}</div>
-        )}
+        {actions && <div className={headActionsClass}>{actions}</div>}
       </div>
       {meta}
     </header>
@@ -240,10 +254,13 @@ export function CodeBlock({
 export function ReaderSwitch({
   value,
   onChange,
+  compact,
   className,
 }: {
   value: Reader;
   onChange: (r: Reader) => void;
+  /** In the top bar, where the names show only when there's room for them. */
+  compact?: boolean;
   className?: string;
 }) {
   return (
@@ -252,6 +269,7 @@ export function ReaderSwitch({
       onChange={(v) => onChange(v as Reader)}
       aria-label="Read this page as"
       className={className}
+      labelClassName={compact ? "hidden @4xl/topbar:inline" : undefined}
       options={[
         { value: "people", label: "People", icon: BookOpenTextIcon, title: "Read as people do" },
         {
@@ -277,6 +295,7 @@ export function SegmentedControl({
   onChange,
   options,
   className,
+  labelClassName,
   "aria-label": ariaLabel,
 }: {
   value: string;
@@ -289,6 +308,8 @@ export function SegmentedControl({
     className?: string;
   }[];
   className?: string;
+  /** For the words in each option, which can step aside for its icon. */
+  labelClassName?: string;
   "aria-label": string;
 }) {
   return (
@@ -305,16 +326,68 @@ export function SegmentedControl({
           key={o.value}
           value={o.value}
           aria-label={o.title}
+          title={labelClassName && o.title}
           className={cn(
             "h-6 gap-1.5 border border-transparent px-2 text-foreground/60 hover:bg-transparent hover:text-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm dark:text-muted-foreground dark:aria-pressed:border-input dark:aria-pressed:bg-input/30 dark:aria-pressed:text-foreground",
             o.className,
           )}
         >
           {o.icon && <o.icon />}
-          {o.label}
+          {labelClassName ? <span className={labelClassName}>{o.label}</span> : o.label}
         </ToggleGroupItem>
       ))}
     </ToggleGroup>
+  );
+}
+
+export type ViewMode = "grid" | "rows";
+
+/**
+ * How a screen lists its items: cards in a grid, or rows in a ruled list. The choice is
+ * remembered per screen, in this browser only, and falls back to the default when storage is blocked.
+ */
+export function useViewMode(screen: string, fallback: ViewMode = "grid") {
+  const key = `corpus.view.${screen}`;
+  const [mode, setMode] = React.useState<ViewMode>(() => {
+    try {
+      const saved = window.localStorage.getItem(key);
+      return saved === "grid" || saved === "rows" ? saved : fallback;
+    } catch {
+      return fallback;
+    }
+  });
+  const choose = (next: ViewMode) => {
+    setMode(next);
+    try {
+      window.localStorage.setItem(key, next);
+    } catch {
+      // Storage is blocked. The choice still holds until the page reloads.
+    }
+  };
+  return [mode, choose] as const;
+}
+
+/** Switches a list between cards and rows. */
+export function ViewSwitch({
+  value,
+  onChange,
+  className,
+}: {
+  value: ViewMode;
+  onChange: (mode: ViewMode) => void;
+  className?: string;
+}) {
+  return (
+    <SegmentedControl
+      value={value}
+      onChange={(v) => onChange(v as ViewMode)}
+      aria-label="Show as"
+      className={className}
+      options={[
+        { value: "grid", label: "Grid", icon: LayoutGridIcon, title: "Show as cards in a grid" },
+        { value: "rows", label: "Rows", icon: Rows3Icon, title: "Show as rows" },
+      ]}
+    />
   );
 }
 
@@ -367,11 +440,13 @@ export function AgentPane({
       box.scrollTo({ top, behavior: "smooth" });
   }, [hover]);
 
+  // Paper for people, ink for agents, in both themes, so Split shows at a glance which is which.
   return (
     <div
-      className={cn("flex min-h-0 flex-col overflow-hidden rounded-xl border bg-card", className)}
+      data-theme="dark"
+      className={cn("ink flex min-h-0 flex-col overflow-hidden rounded-xl border", className)}
     >
-      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5 pr-1.5 pl-3">
+      <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5 pr-1.5 pl-4">
         <div className="min-w-0 flex-1 truncate font-mono text-xs">{request}</div>
         <span className="text-xs text-muted-foreground tabular">
           ≈ {tokens.toLocaleString()} tokens
@@ -411,7 +486,7 @@ export function AgentPane({
               onMouseLeave={onHover ? () => onHover({ key: null, from: null }) : undefined}
               className={cn(
                 "flex pr-4 transition-colors duration-150",
-                active && "bg-foreground/[0.06] shadow-[inset_2px_0_0_var(--color-foreground)]",
+                active && "bg-foreground/10 shadow-[inset_2px_0_0_var(--color-foreground)]",
               )}
             >
               <span className="w-10 shrink-0 pr-3 text-right text-muted-foreground/45 select-none tabular">
@@ -499,28 +574,6 @@ export function ChoiceTile({
       )}
       {...props}
     />
-  );
-}
-
-export function Meter({
-  value,
-  total,
-  className,
-}: {
-  value: number;
-  total: number;
-  className?: string;
-}) {
-  return (
-    <div
-      className={cn("h-1.5 overflow-hidden rounded-full bg-muted", className)}
-      role="presentation"
-    >
-      <div
-        className="h-full rounded-full bg-foreground/80"
-        style={{ width: `${(value / total) * 100}%` }}
-      />
-    </div>
   );
 }
 

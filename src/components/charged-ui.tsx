@@ -11,6 +11,7 @@ import {
   CircleCheckIcon,
   OctagonAlertIcon,
   ImageIcon,
+  XIcon,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -89,11 +90,13 @@ export function CCallout({
   tone = "info",
   title,
   body,
+  dismissible,
   className,
 }: {
   tone?: "info" | "success" | "warning" | "danger";
   title: string;
   body?: string;
+  dismissible?: boolean;
   className?: string;
 }) {
   const Icon = {
@@ -123,10 +126,11 @@ export function CCallout({
         )}
         aria-hidden
       />
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1">
         <p className="font-medium">{title}</p>
-        {body && <p className="mt-0.5 text-(--cui-muted)">{body}</p>}
+        {body && <p className={cn("text-(--cui-muted)", title && "mt-0.5")}>{body}</p>}
       </div>
+      {dismissible && <XIcon className="mt-0.5 size-4 shrink-0 text-(--cui-muted)" aria-hidden />}
     </div>
   );
 }
@@ -142,7 +146,8 @@ export function CBadge({
     <span
       className={cn(
         "inline-flex h-6 items-center rounded-full px-2.5 text-xs font-medium",
-        tone === "neutral" && "bg-(--cui-subtle) text-(--cui-ink)",
+        tone === "neutral" &&
+          "bg-(--cui-surface) text-(--cui-ink) ring-1 ring-(--cui-line) ring-inset",
         tone === "info" && "bg-(--cui-charge-soft) text-(--cui-charge)",
         tone === "success" && "bg-(--cui-success-soft) text-(--cui-success)",
         tone === "warning" && "bg-(--cui-warning-soft) text-(--cui-warning)",
@@ -157,38 +162,79 @@ export function CBadge({
 export function CCard({
   title,
   body,
-  nested,
-  compact,
+  footer,
+  variant = "outline",
+  link,
+  plain,
   small,
+  items,
+  nested,
 }: {
   title: string;
   body?: string;
+  footer?: string;
+  /** A plain list in the body slot. */
+  items?: string[];
+  /** Another card in the body slot, which the page says not to do. */
   nested?: boolean;
-  compact?: boolean;
+  variant?: "outline" | "elevated" | "plain";
+  /** The whole card is a link, and its title looks like one. */
+  link?: boolean;
+  /** Without the image above the title. */
+  plain?: boolean;
   small?: boolean;
 }) {
   return (
-    <div className="w-full overflow-hidden rounded-[12px] bg-(--cui-surface) text-left ring-1 ring-(--cui-line)">
-      {!compact && (
+    <div
+      className={cn(
+        "w-full overflow-hidden rounded-[12px] text-left",
+        variant !== "plain" && "bg-(--cui-surface)",
+        variant === "outline" && "ring-1 ring-(--cui-line)",
+        variant === "elevated" && "shadow-[0_10px_30px_-10px_rgb(0_0_0/0.3)]",
+      )}
+    >
+      {!plain && (
         <div
           className={cn(
-            "flex items-center justify-center bg-(--cui-subtle) text-(--cui-muted)",
+            "flex items-center justify-center text-(--cui-muted)",
+            variant === "outline" ? "bg-(--cui-subtle)" : "bg-(--cui-line)",
+            variant === "plain" && "rounded-[12px]",
             small ? "h-10" : "h-20",
           )}
         >
           <ImageIcon className="size-5" aria-hidden />
         </div>
       )}
-      <div className={small ? "p-3" : "p-4"}>
-        <p className={cn("font-semibold tracking-tight", small && "text-sm")}>{title}</p>
+      <div className={cn(small ? "p-3" : "p-4", variant === "plain" && "px-0")}>
+        <p
+          className={cn(
+            "font-semibold tracking-tight",
+            small && "text-sm",
+            link && "text-(--cui-charge)",
+          )}
+        >
+          {title}
+        </p>
         {body && (
           <p className={cn("mt-1 text-(--cui-muted)", small ? "text-xs" : "text-sm")}>{body}</p>
+        )}
+        {!!items?.length && (
+          <div className="mt-2 grid gap-1 text-sm text-(--cui-muted)">
+            {items.map((x) => (
+              <span key={x}>{x}</span>
+            ))}
+          </div>
         )}
         {nested && (
           <div className="mt-3 rounded-[12px] p-3 ring-1 ring-(--cui-line)">
             <p className="text-sm font-semibold">Related program</p>
             <p className="text-xs text-(--cui-muted)">Another card inside</p>
           </div>
+        )}
+        {footer && (
+          <p className="mt-3 border-t border-(--cui-line) pt-2.5 text-xs text-(--cui-muted)">
+            {footer}
+          </p>
         )}
       </div>
     </div>
@@ -197,66 +243,75 @@ export function CCard({
 
 export function CField({
   label = "Email",
-  value,
+  type = "email",
+  help = "We’ll send the receipt here.",
   placeholderOnly,
   error,
+  required,
 }: {
   label?: string;
-  value?: string;
+  type?: "text" | "email" | "password" | "number";
+  help?: string;
   placeholderOnly?: boolean;
   error?: string;
+  required?: boolean;
 }) {
+  const typed = { text: "", email: "name@school.edu", password: "••••••••", number: "0" }[type];
   return (
     <div className="grid w-full max-w-64 gap-1.5 text-left">
-      {!placeholderOnly && <span className="text-sm font-medium">{label}</span>}
+      {!placeholderOnly && (
+        <span className="text-sm font-medium">
+          {label}
+          {required && <span className="text-(--cui-danger)"> *</span>}
+        </span>
+      )}
       <div
         className={cn(
-          "flex h-10 items-center rounded-[8px] bg-(--cui-surface) px-3 text-sm ring-1 ring-(--cui-line) ring-inset",
+          "flex h-10 items-center rounded-[8px] bg-(--cui-surface) px-3 text-sm text-(--cui-muted) ring-1 ring-(--cui-line) ring-inset",
           error && "ring-(--cui-danger)",
         )}
       >
-        {value ? (
-          <span>{value}</span>
-        ) : (
-          <span className="text-(--cui-muted)">{placeholderOnly ? label : "name@school.edu"}</span>
-        )}
+        {placeholderOnly ? label : typed}
       </div>
       {error ? (
         <span className="text-xs text-(--cui-danger)">{error}</span>
       ) : (
-        !placeholderOnly && (
-          <span className="text-xs text-(--cui-muted)">We’ll send the receipt here.</span>
-        )
+        help && <span className="text-xs text-(--cui-muted)">{help}</span>
       )}
     </div>
   );
 }
 
-export function CMenu({ doubleActive, short }: { doubleActive?: boolean; short?: boolean }) {
-  const items = short
-    ? ["Programs", "Admissions", "About"]
-    : ["Programs", "Admissions", "Research", "About"];
+export function CMenu({
+  active = [1],
+  vertical,
+}: {
+  /** Which items are marked as the current page. */
+  active?: number[];
+  vertical?: boolean;
+}) {
   return (
-    <nav className="flex items-center gap-1 text-sm font-medium">
-      {items.map((x, i) => {
-        const active = i === 1 || (doubleActive && i === 0);
-        return (
-          <span
-            key={x}
-            className={cn(
-              "rounded-[8px] px-3 py-1.5",
-              active ? "bg-(--cui-charge-soft) text-(--cui-charge)" : "text-(--cui-muted)",
-            )}
-          >
-            {x}
-          </span>
-        );
-      })}
+    <nav
+      className={cn("flex gap-1 text-sm font-medium", vertical ? "w-44 flex-col" : "items-center")}
+    >
+      {["Programs", "Admissions", "About"].map((x, i) => (
+        <span
+          key={x}
+          className={cn(
+            "rounded-[8px] px-3 py-1.5",
+            active.includes(i)
+              ? "bg-(--cui-charge-soft) text-(--cui-charge)"
+              : "text-(--cui-muted)",
+          )}
+        >
+          {x}
+        </span>
+      ))}
     </nav>
   );
 }
 
-export function CTabs() {
+export function CTabs({ selected = 0 }: { selected?: number }) {
   return (
     <div className="w-full max-w-72 text-sm">
       <div className="flex gap-5 border-b border-(--cui-line)">
@@ -265,7 +320,7 @@ export function CTabs() {
             key={x}
             className={cn(
               "-mb-px border-b-2 pb-2 font-medium",
-              i === 0
+              i === selected
                 ? "border-(--cui-charge) text-(--cui-ink)"
                 : "border-transparent text-(--cui-muted)",
             )}
@@ -274,47 +329,71 @@ export function CTabs() {
           </span>
         ))}
       </div>
-      <div className="mt-3 h-2 w-4/5 rounded-full bg-(--cui-subtle)" />
-      <div className="mt-2 h-2 w-3/5 rounded-full bg-(--cui-subtle)" />
+      <div
+        className={cn("mt-3 h-2 rounded-full bg-(--cui-line)", selected % 2 ? "w-3/5" : "w-4/5")}
+      />
+      <div
+        className={cn("mt-2 h-2 rounded-full bg-(--cui-line)", selected % 2 ? "w-4/5" : "w-3/5")}
+      />
     </div>
   );
 }
 
-export function CAccordion() {
+export function CAccordion({ multiple }: { multiple?: boolean }) {
   return (
     <div className="w-full max-w-72 divide-y divide-(--cui-line) rounded-[8px] text-left text-sm ring-1 ring-(--cui-line)">
-      {["How long is the program?", "Can I study part time?"].map((q, i) => (
-        <div key={q} className="px-3 py-2.5">
-          <div className="flex items-center justify-between font-medium">
-            {q}
-            <ChevronDownIcon
-              className={cn("size-4 text-(--cui-muted)", i === 0 && "rotate-180")}
-              aria-hidden
-            />
+      {[
+        ["How long is the program?", "Two years full time."],
+        ["Can I study part time?", "Yes, over four years."],
+      ].map(([question, answer], i) => {
+        const open = i === 0 || multiple;
+        return (
+          <div key={question} className="px-3 py-2.5">
+            <div className="flex items-center justify-between font-medium">
+              {question}
+              <ChevronDownIcon
+                className={cn("size-4 text-(--cui-muted)", open && "rotate-180")}
+                aria-hidden
+              />
+            </div>
+            {open && <p className="mt-1 text-(--cui-muted)">{answer}</p>}
           </div>
-          {i === 0 && <p className="mt-1 text-(--cui-muted)">Two years full time.</p>}
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
-export function CHero() {
+export function CHero({
+  heading = "Build what’s next at State",
+  subheading = "Programs for people who make things.",
+  cta = "Explore programs",
+  centered,
+}: {
+  heading?: string;
+  subheading?: string;
+  cta?: string;
+  centered?: boolean;
+}) {
   return (
-    <div className="w-full max-w-80 text-left">
-      <p className="text-xl leading-tight font-bold tracking-[-0.035em]">
-        Build what’s next at State
-      </p>
-      <p className="mt-1.5 text-sm text-(--cui-muted)">Programs for people who make things.</p>
-      <CButton variant="primary" size="sm" label="Explore programs" className="mt-3" />
+    <div className={cn("w-full max-w-80", centered ? "text-center" : "text-left")}>
+      <p className="text-xl leading-tight font-bold tracking-[-0.035em]">{heading}</p>
+      {subheading && <p className="mt-1.5 text-sm text-(--cui-muted)">{subheading}</p>}
+      {cta && <CButton variant="primary" size="sm" label={cta} className="mt-3" />}
     </div>
   );
 }
 
-export function CBreadcrumb({ items = ["Home", "Programs", "Design"] }: { items?: string[] }) {
+export function CBreadcrumb({
+  items = ["Home", "Programs", "Design"],
+  hideCurrent,
+}: {
+  items?: string[];
+  hideCurrent?: boolean;
+}) {
   return (
     <nav className="flex items-center gap-1.5 text-sm">
-      {items.map((x, i) => (
+      {(hideCurrent ? items.slice(0, -1) : items).map((x, i) => (
         <React.Fragment key={x}>
           {i > 0 && <ChevronRightIcon className="size-3.5 text-(--cui-muted)" aria-hidden />}
           <span className={i === items.length - 1 ? "font-medium" : "text-(--cui-charge)"}>
@@ -326,26 +405,46 @@ export function CBreadcrumb({ items = ["Home", "Programs", "Design"] }: { items?
   );
 }
 
-export function CPagination({ all, short }: { all?: boolean; short?: boolean }) {
-  const pages = all
-    ? Array.from({ length: 12 }, (_, i) => String(i + 1))
-    : short
-      ? ["1", "…", "4", "5", "…", "12"]
-      : ["1", "…", "3", "4", "5", "…", "12"];
+/** The page numbers worth showing: the first, the last, and the ones around this one. */
+function pagesNear(current: number, total: number) {
+  const near = [1, current, current + 1, total].filter((n) => n >= 1 && n <= total);
+  const out: string[] = [];
+  let last = 0;
+  for (const n of [...new Set(near)].sort((a, b) => a - b)) {
+    if (n === last + 2) out.push(String(n - 1));
+    else if (n > last + 1) out.push("…");
+    out.push(String(n));
+    last = n;
+  }
+  return out;
+}
+
+export function CPagination({
+  current = 4,
+  total = 12,
+  all,
+}: {
+  current?: number;
+  total?: number;
+  all?: boolean;
+}) {
+  const last = Math.min(Math.max(total, 1), 999);
+  const now = Math.min(Math.max(current, 1), last);
+  const pages = all ? Array.from({ length: last }, (_, i) => String(i + 1)) : pagesNear(now, last);
   return (
-    <nav className={cn("flex items-center gap-1 text-sm", all ? "flex-wrap" : "flex-nowrap")}>
+    <nav className={cn("flex items-center gap-1 text-sm", all && "flex-wrap")}>
       <span className="flex size-8 items-center justify-center rounded-[8px] text-(--cui-muted)">
         <ChevronLeftIcon className="size-4" aria-hidden />
       </span>
-      {pages.map((p, i) => (
+      {pages.map((page, i) => (
         <span
           key={i}
           className={cn(
             "flex h-8 min-w-8 items-center justify-center rounded-[8px] px-1.5 tabular-nums",
-            p === "4" ? "bg-(--cui-charge) text-white" : "text-(--cui-ink)",
+            page === String(now) ? "bg-(--cui-charge) text-white" : "text-(--cui-ink)",
           )}
         >
-          {p}
+          {page}
         </span>
       ))}
       <span className="flex size-8 items-center justify-center rounded-[8px] text-(--cui-muted)">
@@ -355,13 +454,13 @@ export function CPagination({ all, short }: { all?: boolean; short?: boolean }) 
   );
 }
 
-export function CPager() {
+export function CPager({ previous = true, next = true }: { previous?: boolean; next?: boolean }) {
   return (
-    <nav className="flex w-full max-w-64 items-center justify-between text-sm font-medium text-(--cui-charge)">
-      <span className="flex items-center gap-1">
+    <nav className="flex w-full max-w-64 items-center justify-between gap-8 text-sm font-medium text-(--cui-charge)">
+      <span className={cn("flex items-center gap-1", !previous && "invisible")}>
         <ChevronLeftIcon className="size-4" aria-hidden /> Previous
       </span>
-      <span className="flex items-center gap-1">
+      <span className={cn("flex items-center gap-1", !next && "invisible")}>
         Next <ChevronRightIcon className="size-4" aria-hidden />
       </span>
     </nav>
@@ -389,7 +488,7 @@ export function ComponentThumb({ id }: { id: string }) {
     case "form-field":
       return <CField />;
     case "menu":
-      return <CMenu short />;
+      return <CMenu />;
     case "tabs":
       return <CTabs />;
     case "badge":
@@ -407,7 +506,7 @@ export function ComponentThumb({ id }: { id: string }) {
     case "breadcrumb":
       return <CBreadcrumb />;
     case "pagination":
-      return <CPagination short />;
+      return <CPagination />;
     case "pager":
       return <CPager />;
     default:
@@ -415,86 +514,141 @@ export function ComponentThumb({ id }: { id: string }) {
   }
 }
 
-/** Previews for do and don't examples. */
-export function ExamplePreview({ name }: { name: string }) {
-  switch (name) {
-    case "pair-good":
+type Attrs = Record<string, string>;
+
+/**
+ * One `<Preview component="…" …props />` line from a page, as the component it names.
+ * The attributes are the component's props as text; a bare attribute is a true flag. In this
+ * prototype, Charged UI's components are drawn here; Phase 1 renders each platform's own.
+ */
+export function PreviewOf({ attrs }: { attrs: Attrs }) {
+  const flag = (k: string) => attrs[k] !== undefined && attrs[k] !== "false";
+  const list = (k: string) =>
+    (attrs[k] ?? "")
+      .split(",")
+      .map((x) => x.trim())
+      .filter(Boolean);
+  const number = (k: string) => (/^\d+$/.test(attrs[k] ?? "") ? Number(attrs[k]) : undefined);
+  switch (attrs.component) {
+    case "button":
       return (
-        <div className="flex gap-2">
-          <CButton size="sm" label="Cancel" />
-          <CButton size="sm" variant="primary" label="Save changes" />
+        <CButton
+          variant={attrs.variant as CButtonProps["variant"]}
+          size={attrs.size as CButtonProps["size"]}
+          label={attrs.label}
+          icon={flag("icon")}
+          iconEnd={attrs.icon_position === "end"}
+          loading={flag("loading")}
+          disabled={flag("disabled")}
+        />
+      );
+    case "callout":
+      return (
+        <CCallout
+          tone={attrs.tone as "info"}
+          title={attrs.title ?? ""}
+          body={attrs.body}
+          dismissible={flag("dismissible")}
+          className="w-64"
+        />
+      );
+    case "badge":
+      return <CBadge tone={attrs.tone as "info"} label={attrs.label ?? ""} />;
+    case "card":
+      return (
+        <div className="w-52">
+          <CCard
+            title={attrs.title ?? ""}
+            body={attrs.body}
+            footer={attrs.footer}
+            variant={attrs.variant as "outline"}
+            link={!!attrs.href}
+            plain={!attrs.media}
+            items={list("items")}
+            nested={flag("nested")}
+          />
         </div>
       );
-    case "pair-bad":
+    case "form-field":
+      // An empty label means the placeholder is doing the label's job.
       return (
-        <div className="flex gap-2">
-          <CButton size="sm" variant="primary" label="Save" />
-          <CButton size="sm" variant="primary" label="Publish" />
-        </div>
+        <CField
+          label={attrs.label || "Email"}
+          placeholderOnly={attrs.label === ""}
+          type={(attrs.type as "text") ?? "text"}
+          help={attrs.help ?? ""}
+          error={attrs.error}
+          required={flag("required")}
+        />
       );
-    case "label-good":
-      return <CButton size="sm" variant="primary" label="Invite people" />;
-    case "label-bad":
-      return <CButton size="sm" variant="primary" label="Click here" />;
-    case "link-good":
-      return <CButton size="sm" label="Read the guide" icon iconEnd />;
-    case "link-bad":
+    case "menu":
       return (
-        <span className="text-sm text-(--cui-charge) underline decoration-dotted">
-          Read the guide
-        </span>
+        <CMenu
+          vertical={attrs.orientation === "vertical"}
+          active={attrs.active_trail === "false" ? [] : list("active").length > 1 ? [0, 1] : [1]}
+        />
       );
-    case "loading-good":
-      return <CButton size="sm" variant="primary" label="Save changes" loading />;
-    case "loading-bad":
-      return <CButton size="sm" variant="primary" label="Loading…" disabled />;
-    case "callout-good":
-      return <CCallout tone="warning" title="Deleting removes all versions" className="w-60" />;
-    case "callout-bad":
+    case "tabs":
+      return <CTabs selected={number("selected")} />;
+    case "accordion":
+      return <CAccordion multiple={flag("multiple")} />;
+    case "hero":
       return (
-        <div className="grid w-60 gap-1.5">
-          <CCallout tone="info" title="Heads up" />
-          <CCallout tone="warning" title="Note" />
-          <CCallout tone="info" title="Tip" />
-        </div>
+        <CHero
+          heading={attrs.heading}
+          subheading={attrs.subheading ?? ""}
+          cta={attrs.cta_label ?? ""}
+          centered={attrs.align === "center"}
+        />
       );
-    case "field-good":
-      return <CField />;
-    case "field-bad":
-      return <CField placeholderOnly />;
-    case "menu-good":
-      return <CMenu short />;
-    case "menu-bad":
-      return <CMenu short doubleActive />;
-    case "crumb-good":
-      return <CBreadcrumb />;
-    case "crumb-bad":
-      return <CBreadcrumb items={["Home", "About"]} />;
-    case "pages-good":
-      return <CPagination short />;
-    case "pages-bad":
+    case "breadcrumb":
       return (
-        <div className="w-60">
-          <CPagination all />
-        </div>
+        <CBreadcrumb
+          items={list("items").length ? list("items") : undefined}
+          hideCurrent={attrs.show_current === "false"}
+        />
       );
-    case "nesting-good":
+    case "pagination":
       return (
-        <div className="w-48 overflow-hidden rounded-[12px] bg-(--cui-surface) p-4 text-left ring-1 ring-(--cui-line)">
-          <p className="font-semibold tracking-tight">Design school</p>
-          <ul className="mt-2 grid gap-1 text-sm text-(--cui-muted)">
-            <li>Industrial design</li>
-            <li>Interaction design</li>
-          </ul>
-        </div>
+        <CPagination
+          current={number("current")}
+          total={number("total")}
+          all={attrs.pages === "all"}
+        />
       );
-    case "nesting-bad":
-      return (
-        <div className="w-48">
-          <CCard title="Design school" nested compact />
-        </div>
-      );
+    case "pager":
+      return <CPager previous={!!attrs.prev_href} next={!!attrs.next_href} />;
     default:
-      return null;
+      return <span className="text-sm text-(--cui-muted)">No preview for “{attrs.component}”</span>;
   }
+}
+
+/** Components that stack when an example shows several; the rest sit side by side. */
+const STACKED = new Set(["callout", "form-field", "card", "hero", "accordion"]);
+
+/** A row or stack of Preview lines on the system's own canvas. */
+export function Previews({
+  list,
+  dark,
+  className,
+}: {
+  list: Attrs[];
+  dark: boolean;
+  className?: string;
+}) {
+  const stacked = list.every((a) => STACKED.has(a.component));
+  return (
+    <CuiScope
+      dark={dark}
+      className={cn(
+        "pointer-events-none flex min-h-36 items-center justify-center gap-2 bg-(--cui-subtle) p-6",
+        stacked ? "flex-col" : "flex-wrap",
+        className,
+      )}
+    >
+      {list.map((a, i) => (
+        <PreviewOf key={i} attrs={a} />
+      ))}
+    </CuiScope>
+  );
 }

@@ -31,8 +31,13 @@ const UPDATED: Record<string, string> = {
   updates: "1 month ago",
 };
 
+/** The folder a page's file is in: `docs/billing/refunds.md` is in `billing`. */
+export function dirOf(path: string) {
+  return path.split("/")[1];
+}
+
 /** "getting-started" reads as "Getting started". */
-function folderName(dir: string) {
+export function folderName(dir: string) {
   const words = dir.replace(/-/g, " ");
   return words[0].toUpperCase() + words.slice(1);
 }

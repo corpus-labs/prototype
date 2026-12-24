@@ -1,6 +1,6 @@
 # Corpus landing page
 
-The waitlist page for corpus.app. One page, built with the deck's stack (React, Tailwind 4, Geist), using screenshots from the prototype.
+The waitlist page for corpus.app. One page, built with the deck's stack (React, Tailwind 4, Geist). It's its own demo: the sentence in the hero can be edited, and every reader further down repeats it (`src/fact.ts`).
 
 ```bash
 npm install
@@ -29,6 +29,10 @@ A signup and its two follow-up answers arrive as separate records with the same 
 ## The demand test
 
 - Each visitor sees $79 or $99, picked at random and kept for their next visit. Force one with `?price=79` or `?price=99`.
-- Each ad set links to one job: `?for=ai`, `?for=support`, `?for=docs`, or `?for=design`. That swaps the hero's lead line, marks the matching job on the page, and tags the signup.
+- Each ad set links to one job: `?for=ai`, `?for=support`, `?for=docs`, or `?for=design`. That swaps the hero's lead line, opens the matching job on the page, and tags the signup.
+
+## The product pictures
+
+The four in `src/assets` are captures of the prototype at 2x, saved as AVIF: a 1080 by 800 window, and the same screen at 375 by 640 for phones. Take them again when those screens change: a saved note in the inbox, the published help site with a question answered, a handbook page with the slash menu open, and the components sheet.
 
 Hosting is any static host. `dist/index.html` is the whole site.

@@ -20,7 +20,8 @@ createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <StoreProvider>
       <TooltipProvider delay={300}>
-        <Toaster viewportClassName="bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4">
+        {/* Clear of the phone's tab bar, and of the inbox's bar of buttons where there is one. */}
+        <Toaster viewportClassName="z-60 bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] md:bottom-4 [[data-bottom-bar]_&]:bottom-[calc(10.5rem+env(safe-area-inset-bottom,0px))] md:[[data-bottom-bar]_&]:bottom-28">
           <App />
         </Toaster>
       </TooltipProvider>

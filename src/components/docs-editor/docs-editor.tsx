@@ -1,330 +1,116 @@
+// The editor for every written page: docs, guidelines, components, and answers in the inbox.
+// This file wires the pieces together. What a block is and what can be done to one is in
+// blocks.ts, and each menu, card, and handle has a file of its own.
+// See docs/decisions/proposed-docs-editor.md.
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { editorViewCtx, editorViewOptionsCtx, type Editor } from "@milkdown/core";
+import { editorViewCtx, editorViewOptionsCtx, parserCtx, type Editor } from "@milkdown/core";
 import type { Ctx } from "@milkdown/ctx";
-import { SlashProvider, slashFactory } from "@milkdown/plugin-slash";
-import { TooltipProvider, tooltipFactory } from "@milkdown/plugin-tooltip";
+import { redoCommand, undoCommand } from "@milkdown/plugin-history";
 import {
-  createCodeBlockCommand,
-  insertHrCommand,
-  liftListItemCommand,
   toggleEmphasisCommand,
   toggleInlineCodeCommand,
   toggleLinkCommand,
   toggleStrongCommand,
-  turnIntoTextCommand,
   updateLinkCommand,
-  wrapInBlockquoteCommand,
-  wrapInBulletListCommand,
-  wrapInHeadingCommand,
-  wrapInOrderedListCommand,
 } from "@milkdown/preset-commonmark";
-import { insertTableCommand, toggleStrikethroughCommand } from "@milkdown/preset-gfm";
-import { redoCommand, undoCommand } from "@milkdown/plugin-history";
-import { lift } from "@milkdown/prose/commands";
-import { redoDepth, undoDepth } from "@milkdown/prose/history";
-import { Plugin, TextSelection, type EditorState } from "@milkdown/prose/state";
-import { Decoration, DecorationSet, type EditorView } from "@milkdown/prose/view";
-import { $prose, callCommand } from "@milkdown/utils";
+import { toggleStrikethroughCommand } from "@milkdown/preset-gfm";
+import { isHistoryTransaction, redoDepth, undoDepth } from "@milkdown/prose/history";
+import type { Node } from "@milkdown/prose/model";
 import {
-  BoldIcon,
-  CodeIcon,
-  FileTextIcon,
-  Heading1Icon,
-  Heading2Icon,
-  Heading3Icon,
-  ItalicIcon,
-  LinkIcon,
-  ListIcon,
-  ListOrderedIcon,
-  ListTodoIcon,
-  MinusIcon,
-  PilcrowIcon,
-  PlusIcon,
-  QuoteIcon,
-  SquareCodeIcon,
-  StrikethroughIcon,
-  TableIcon,
-} from "lucide-react";
-import "@milkdown/prose/view/style/prosemirror.css";
-import "@milkdown/prose/tables/style/tables.css";
+  NodeSelection,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+  type EditorState,
+} from "@milkdown/prose/state";
+import type { EditorView } from "@milkdown/prose/view";
+import { $prose, callCommand } from "@milkdown/utils";
 
-import { relativeLink } from "@core/markdown/links";
+import "./editor.css";
+import { ReadingContext } from "@/components/inline-markdown";
+import { glow } from "@/lib/glow";
+import { addressOf, href, navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
-import { createDocsEditor } from "./milkdown";
-import { EMPTY_TOOLBAR, EditorToolbar, type ToolbarAction, type ToolbarState } from "./toolbar";
 
-export type LinkTarget = { title: string; path: string; folder: string };
+import { editingAids, ruleHint } from "./aids";
+import { BlockGutter } from "./block-gutter";
+import {
+  addAfter,
+  blockAround,
+  headingsOf,
+  insertBlock,
+  kindOf,
+  turnInto,
+  type BlockKind,
+  type BlockSpot,
+} from "./blocks";
+import { CalloutTonePicker, calloutView } from "./callout-tone";
+import { CodeHead, codeView } from "./code-block";
+import { handleAddress, handleKeys, handleTyping, insertPageLink } from "./editor-keys";
+import { ImageCard } from "./image-card";
+import { embedImages } from "./embed-image";
+import { ImagePicker, type Picture } from "./image-picker";
+import {
+  DividerIcon,
+  FileTextIcon,
+  ImageIcon,
+  NewPageIcon,
+  SubheadingIcon,
+  TableIcon,
+} from "./icons";
+import { kindsFor } from "./kinds";
+import { LinkCard, readLink, selectLink, type LinkInfo } from "./link-card";
+import { markedBlock } from "./marked-block";
+import { LinkForm, Menu, ranked, type LinkTarget, type MenuItem } from "./menus";
+import { MdxCard, mdxItems, mdxView, openNextCard } from "./mdx-card";
+import { createDocsEditor, readMarkdown } from "./milkdown";
+import { DropCaret, dropPage } from "./page-drop";
+import { addPicture, catchFiles, closeLine, openLine, pastedPictures } from "./pictures";
+import { cellAround, newTable, type CellSpot } from "./table-ops";
+import { TableTools } from "./table-tools";
+import { SelectionBar, type Mark, type Marks } from "./toolbar";
+import { byTouch, TOUCH_BAR_HEIGHT, TouchBar, visibleBottom } from "./touch-bar";
+import { takeBack, triggerAt, withoutCommand, type Trigger } from "./triggers";
+import { typedLinks } from "./typed-links";
+import { createWidgets, type Widget } from "./widgets";
 
-type Menu = { kind: "slash" | "page"; query: string; from: number; to: number } | null;
-type Marks = {
-  strong: boolean;
-  emphasis: boolean;
-  strike: boolean;
-  code: boolean;
-  link: string | null;
+export type { LinkTarget };
+
+/** What the page around the editor can ask of it. */
+export type EditorApi = {
+  focus: (at: "start" | "end") => void;
+  /** Adds Markdown to the end of the page and shows the reader where it went. */
+  append: (markdown: string) => void;
+  /** Adds a section before the first of these, or at the end, with the cursor ready in it. */
+  add: (markdown: string, before: string[]) => void;
 };
 
-type Block = {
-  id: string;
-  label: string;
-  hint: string;
-  icon: React.ComponentType<{ className?: string }>;
-  run?: (ctx: Ctx) => boolean;
+/** Whether the last change to the text was undone or redone, not made. */
+const undone = new PluginKey<boolean>("undone");
+
+/** A menu opened from the editor is drawn outside it, and gives the focus back when it closes. */
+const inMenu = () => !!document.activeElement?.closest("[role=menu]");
+
+type Spot = {
+  top: number;
+  left: number;
+  above: boolean;
+  /** How tall something there can be. */
+  room: number;
 };
-
-// Milkdown gives commands their keys when the editor starts, so each block looks its command up when it runs.
-const BLOCKS: Block[] = [
-  {
-    id: "text",
-    label: "Text",
-    hint: "",
-    icon: PilcrowIcon,
-    run: (ctx) => callCommand(turnIntoTextCommand.key)(ctx),
-  },
-  {
-    id: "h1",
-    label: "Heading 1",
-    hint: "#",
-    icon: Heading1Icon,
-    run: (ctx) => callCommand(wrapInHeadingCommand.key, 1)(ctx),
-  },
-  {
-    id: "h2",
-    label: "Heading 2",
-    hint: "##",
-    icon: Heading2Icon,
-    run: (ctx) => callCommand(wrapInHeadingCommand.key, 2)(ctx),
-  },
-  {
-    id: "h3",
-    label: "Heading 3",
-    hint: "###",
-    icon: Heading3Icon,
-    run: (ctx) => callCommand(wrapInHeadingCommand.key, 3)(ctx),
-  },
-  {
-    id: "ul",
-    label: "Bulleted list",
-    hint: "-",
-    icon: ListIcon,
-    run: (ctx) => callCommand(wrapInBulletListCommand.key)(ctx),
-  },
-  {
-    id: "ol",
-    label: "Numbered list",
-    hint: "1.",
-    icon: ListOrderedIcon,
-    run: (ctx) => callCommand(wrapInOrderedListCommand.key)(ctx),
-  },
-  { id: "todo", label: "To-do list", hint: "[ ]", icon: ListTodoIcon, run: toggleTaskList },
-  {
-    id: "quote",
-    label: "Quote",
-    hint: ">",
-    icon: QuoteIcon,
-    run: (ctx) => callCommand(wrapInBlockquoteCommand.key)(ctx),
-  },
-  {
-    id: "code",
-    label: "Code block",
-    hint: "```",
-    icon: SquareCodeIcon,
-    run: (ctx) => callCommand(createCodeBlockCommand.key)(ctx),
-  },
-  {
-    id: "hr",
-    label: "Divider",
-    hint: "---",
-    icon: MinusIcon,
-    run: (ctx) => callCommand(insertHrCommand.key)(ctx),
-  },
-  {
-    id: "table",
-    label: "Table",
-    hint: "",
-    icon: TableIcon,
-    run: (ctx) => callCommand(insertTableCommand.key, { row: 3, col: 3 })(ctx),
-  },
-  // Doesn't run a command. It types [[, which opens the page picker.
-  { id: "page", label: "Link to a page", hint: "[[", icon: FileTextIcon },
-];
-
-const NO_MARKS: Marks = { strong: false, emphasis: false, strike: false, code: false, link: null };
-
-/** The list item around the cursor, if any, and where it starts. */
-function listItemAround(state: EditorState) {
-  const { $from } = state.selection;
-  for (let d = $from.depth; d > 0; d--) {
-    if ($from.node(d).type.name === "list_item")
-      return { node: $from.node(d), pos: $from.before(d) };
-  }
-  return null;
-}
-
-/**
- * Turns the selected list items into to-dos, or back into plain items. Outside a
- * list it starts a bulleted one first. GFM writes these as `- [ ]` and `- [x]`.
- */
-function toggleTaskList(ctx: Ctx) {
-  const view = ctx.get(editorViewCtx);
-  if (!listItemAround(view.state)) callCommand(wrapInBulletListCommand.key)(ctx);
-  const { state } = view;
-  const { from, to } = state.selection;
-  const tr = state.tr;
-  let toTask: boolean | null = null;
-  state.doc.nodesBetween(from, to, (node, pos) => {
-    if (node.type.name !== "list_item") return;
-    if (toTask === null) toTask = node.attrs.checked == null;
-    tr.setNodeMarkup(pos, undefined, { ...node.attrs, checked: toTask ? false : null });
-  });
-  if (!tr.docChanged) return false;
-  view.dispatch(tr);
-  return true;
-}
-
-/** Everything the formatting bar shows: block type, marks, list, quote, and history. */
-function readToolbar(view: EditorView): ToolbarState {
-  const { state } = view;
-  const { $from } = state.selection;
-  const parent = $from.parent;
-  const block: ToolbarState["block"] =
-    parent.type.name === "heading"
-      ? (`h${Math.min(Math.max(parent.attrs.level as number, 1), 3)}` as "h1" | "h2" | "h3")
-      : parent.type.name === "code_block"
-        ? "code"
-        : parent.type.name === "paragraph"
-          ? "paragraph"
-          : "other";
-  let list: ToolbarState["list"] = null;
-  let quote = false;
-  // Innermost first, so a to-do item wins over the bulleted list it sits in.
-  for (let d = $from.depth; d > 0; d--) {
-    const node = $from.node(d);
-    const name = node.type.name;
-    if (!list && name === "list_item" && node.attrs.checked != null) list = "task";
-    if (!list && name === "bullet_list") list = "bullet";
-    if (!list && name === "ordered_list") list = "ordered";
-    if (name === "blockquote") quote = true;
-  }
-  const marks = readMarks(view);
-  return {
-    block,
-    strong: marks.strong,
-    emphasis: marks.emphasis,
-    strike: marks.strike,
-    code: marks.code,
-    link: !!marks.link,
-    list,
-    quote,
-    canUndo: undoDepth(state) > 0,
-    canRedo: redoDepth(state) > 0,
-  };
-}
-
-const PLACEHOLDER = "Type / for blocks, or [[ to link a page";
-
-/**
- * Editor behavior that isn't a command: reports the cursor's state to the
- * formatting bar, shows a hint on the empty line being typed in, and lets the
- * checkbox beside a to-do toggle it.
- */
-function editingAids(onState: (state: ToolbarState) => void) {
-  return $prose(
-    () =>
-      new Plugin({
-        view: (view) => {
-          onState(readToolbar(view));
-          return { update: (v) => onState(readToolbar(v)) };
-        },
-        props: {
-          decorations(state) {
-            const { $from, empty } = state.selection;
-            const node = $from.parent;
-            if (!empty || node.type.name !== "paragraph" || node.content.size > 0) return null;
-            const start = $from.before();
-            return DecorationSet.create(state.doc, [
-              Decoration.node(start, start + node.nodeSize, {
-                class: "is-empty",
-                "data-placeholder": PLACEHOLDER,
-              }),
-            ]);
-          },
-          handleDOMEvents: {
-            mousedown(view, event) {
-              const li = event.target instanceof HTMLElement ? event.target : null;
-              if (!li || li.dataset.itemType !== "task") return false;
-              // The checkbox is drawn just left of the item's own box.
-              if (event.clientX > li.getBoundingClientRect().left + 2) return false;
-              const $pos = view.state.doc.resolve(view.posAtDOM(li, 0));
-              for (let d = $pos.depth; d > 0; d--) {
-                const node = $pos.node(d);
-                if (node.type.name !== "list_item") continue;
-                view.dispatch(
-                  view.state.tr.setNodeMarkup($pos.before(d), undefined, {
-                    ...node.attrs,
-                    checked: !node.attrs.checked,
-                  }),
-                );
-                event.preventDefault();
-                return true;
-              }
-              return false;
-            },
-          },
-        },
-      }),
-  );
-}
-
-/** A slash command: `/` at the start of a line or after a space, then a few words. */
-const SLASH = /(?:^|\s)(\/[\p{L}\p{N} ]{0,24})$/u;
-/** A page link in progress: `[[` and whatever has been typed since. */
-const PAGE = /(\[\[[^[\]\n]{0,40})$/;
-
-function useLatest<T>(value: T) {
-  const ref = React.useRef(value);
-  ref.current = value;
-  return ref;
-}
-
-function floating() {
-  const el = document.createElement("div");
-  el.className = "docs-editor-float";
-  return el;
-}
-
-function matches(text: string, query: string) {
-  return text.toLowerCase().includes(query.trim().toLowerCase());
-}
-
-/** Best matches first: the text starts with the query, then a word does, then it appears anywhere. */
-function ranked<T>(items: T[], query: string, text: (item: T) => string): T[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return items;
-  const score = (item: T) => {
-    const t = text(item).toLowerCase();
-    return t.startsWith(q)
-      ? 0
-      : t.split(/\s+/).some((w) => w.startsWith(q))
-        ? 1
-        : t.includes(q)
-          ? 2
-          : 3;
-  };
-  return items
-    .map((item, i) => ({ item, i, s: score(item) }))
-    .filter((x) => x.s < 3)
-    .sort((a, b) => a.s - b.s || a.i - b.i)
-    .map((x) => x.item);
-}
-
-function readMarks(view: EditorView): Marks {
-  const { from, to } = view.state.selection;
-  const { marks } = view.state.schema;
-  const has = (name: string) => !!marks[name] && view.state.doc.rangeHasMark(from, to, marks[name]);
+/** About how tall the image card is, for deciding whether it fits below the line. */
+const PICKER_HEIGHT = 170;
+function marksOf(state: EditorState): Marks {
+  const { from, to, $from, empty } = state.selection;
+  const { marks } = state.schema;
+  const has = (name: string) =>
+    empty
+      ? !!marks[name].isInSet(state.storedMarks ?? $from.marks())
+      : state.doc.rangeHasMark(from, to, marks[name]);
   let link: string | null = null;
-  view.state.doc.nodesBetween(from, to, (node) => {
+  state.doc.nodesBetween(from, to, (node) => {
     const mark = node.marks.find((m) => m.type.name === "link");
     if (mark) link = mark.attrs.href as string;
   });
@@ -337,265 +123,437 @@ function readMarks(view: EditorView): Marks {
   };
 }
 
-/** The `/command` or `[[page` text right before the cursor, read from the document as it is now. */
-function triggerAt(view: EditorView, kind: "slash" | "page") {
-  const { selection } = view.state;
-  if (!selection.empty) return null;
-  const { $from } = selection;
-  // Menus open in paragraphs only, not in headings or code.
-  if ($from.parent.type.name !== "paragraph") return null;
-  const text = $from.parent.textBetween(
-    Math.max(0, $from.parentOffset - 500),
-    $from.parentOffset,
-    undefined,
-    "\ufffc",
-  );
-  const match = text.match(kind === "slash" ? SLASH : PAGE);
-  return match ? { query: match[1], from: $from.pos - match[1].length, to: $from.pos } : null;
-}
-
-/** Wires a Milkdown tooltip or slash provider into a ProseMirror plugin view. */
-function providerView(
-  provider: { update: (view: EditorView, prev?: EditorState) => void; destroy: () => void },
+/** Under a position in the text, or over it when that's where the room is. */
+function under(
   view: EditorView,
-) {
-  provider.update(view);
+  host: HTMLElement,
+  pos: number,
+  width: number,
+  height: number,
+): Spot {
+  const at = view.coordsAtPos(pos);
+  const box = host.getBoundingClientRect();
+  const below = visibleBottom() - (byTouch ? TOUCH_BAR_HEIGHT : 0) - at.bottom - 14;
+  const over = at.top - 70;
+  const above = below < height && over > below;
   return {
-    update: (v: EditorView, prev: EditorState) => provider.update(v, prev),
-    destroy: () => provider.destroy(),
+    top: (above ? at.top - 6 : at.bottom + 6) - box.top,
+    left: Math.max(0, Math.min(at.left - box.left, box.width - width)),
+    above,
+    room: Math.round(Math.max(120, Math.min(height, above ? over : below))),
   };
 }
 
+/** What the page shows about the cursor: rendered by React, read from the editor on every step. */
+type Look = {
+  menu: (Trigger & Spot) | null;
+  bar: (Spot & { kind: BlockKind | null; marks: Marks }) | null;
+  cell: CellSpot | null;
+  image: { at: number; alt: string } | null;
+  /** On a phone, whatever is selected, since its bar stays up while the text is edited. */
+  touch: { kind: BlockKind | null; marks: Marks; undo: boolean; redo: boolean } | null;
+};
+const NOTHING: Look = { menu: null, bar: null, cell: null, image: null, touch: null };
+
+const COMMANDS = {
+  strong: toggleStrongCommand,
+  emphasis: toggleEmphasisCommand,
+  strike: toggleStrikethroughCommand,
+  code: toggleInlineCodeCommand,
+} satisfies Record<Mark, unknown>;
+
 /**
- * The rich editor for a docs page. It loads `value` once, so remount it (with a
- * new `key`) to load different content. Edits come back through `onChange` as
- * Markdown in the house style.
+ * It loads `value` once, so remount it (with a new `key`) to load different content. Edits come
+ * back through `onChange` as Markdown in the house style.
  */
 export function DocsEditor({
   value,
   onChange,
   pagePath,
   pages,
+  onCreatePage,
+  onLeaveTop,
+  api,
   autoFocus,
+  mdx = false,
+  gutter = true,
+  placeholder = "Write something, or type / for blocks",
+  label,
+  className,
 }: {
   value: string;
   onChange: (markdown: string) => void;
   /** This page's repository path, so links can be written relative to it. */
   pagePath: string;
-  /** Pages the `[[` picker and the link form can link to. */
+  /** Pages the `[[` picker, the link form, and the link cards know. */
   pages: LinkTarget[];
+  /** Makes a page with this title, so a link can be written before the page is. */
+  onCreatePage?: (title: string) => LinkTarget;
+  /** ↑ on the first line. */
+  onLeaveTop?: () => void;
+  api?: React.RefObject<EditorApi | null>;
   autoFocus?: boolean;
+  /** An MDX page, like a guideline: its Do, Don't, and Callout blocks show as cards. */
+  mdx?: boolean;
+  /** Turned off where the text is short, like an answer in the inbox. */
+  gutter?: boolean;
+  placeholder?: string;
+  label?: string;
+  className?: string;
 }) {
+  /** The component a design system page is about, which its examples start with. */
+  const about = pagePath.match(/^docs\/components\/(.+)\.mdx$/)?.[1];
   const host = React.useRef<HTMLDivElement>(null);
   const editor = React.useRef<Editor | null>(null);
-  const [els] = React.useState(() => ({
-    toolbar: floating(),
-    slash: floating(),
-    page: floating(),
-  }));
-  // The open menu and its highlighted item live in refs that change the moment the
-  // text does. React state mirrors them for rendering only. Key handling reads the
-  // refs, so fast typing never acts on a menu from a keystroke ago.
-  const menuRef = React.useRef<Menu>(null);
-  const activeRef = React.useRef(0);
-  const [menu, setMenuState] = React.useState<Menu>(null);
+  const [view, setView] = React.useState<EditorView | null>(null);
+  const [look, setLook] = React.useState<Look>(NOTHING);
   const [active, setActiveState] = React.useState(0);
-  const [marks, setMarks] = React.useState<Marks>(NO_MARKS);
-  const [toolbar, setToolbarState] = React.useState<ToolbarState>(EMPTY_TOOLBAR);
-  // The bar updates on every keystroke, so only re-render when something it shows changed.
-  const toolbarKey = React.useRef("");
-  const setToolbar = React.useCallback((next: ToolbarState) => {
-    const key = JSON.stringify(next);
-    if (key === toolbarKey.current) return;
-    toolbarKey.current = key;
-    setToolbarState(next);
-  }, []);
   const [linking, setLinking] = React.useState(false);
-  // Where the reader pressed Escape, so the same menu doesn't reopen until they start over.
-  const dismissed = React.useRef<number | null>(null);
-
-  const setMenu = React.useCallback((next: Menu) => {
-    menuRef.current = next;
-    setMenuState(next);
-  }, []);
-  const setActive = React.useCallback((next: number) => {
-    activeRef.current = next;
-    setActiveState(next);
-  }, []);
+  /** Where the card that adds an image is open. */
+  const [picking, setPicking] = React.useState<Spot | null>(null);
+  /** An image that was just added, which still needs a description. */
+  const [added, setAdded] = React.useState<number | null>(null);
+  const [parts, setParts] = React.useState<Widget[]>([]);
 
   const targets = pages.filter((p) => p.path !== pagePath);
-  const latest = useLatest({ onChange, targets, pagePath });
+  const now = { onChange, onCreatePage, onLeaveTop, pages, targets, pagePath, placeholder };
+  const latest = React.useRef(now);
+  latest.current = now;
 
-  const itemsFor = React.useCallback(
-    (m: Menu): (Block | LinkTarget)[] =>
-      m?.kind === "slash"
-        ? ranked(BLOCKS, m.query.slice(1), (b) => b.label)
-        : m?.kind === "page"
-          ? ranked(latest.current.targets, m.query.slice(2), (p) => `${p.title} ${p.folder}`)
-          : [],
-    [latest],
-  );
-  const items = itemsFor(menu);
+  // Keys arrive between renders, so what they act on lives in refs that change with the text.
+  const lookNow = React.useRef(NOTHING);
+  const activeNow = React.useRef(0);
+  const setActive = React.useCallback((index: number) => {
+    activeNow.current = index;
+    setActiveState(index);
+  }, []);
+  /** Where Escape closed a menu, so it stays closed until the reader starts over. */
+  const dismissed = React.useRef<number | null>(null);
+  /** The text as the menus last saw it. They open on typing, not on finding an old slash. */
+  const seen = React.useRef<Node | null>(null);
+  /** A pasted or dropped picture is being read, and the line it goes on says so. */
+  const reading = React.useRef(false);
+  /** The mouse is still choosing text, so the bar waits. */
+  const selecting = React.useRef(false);
+  const sync = React.useRef<(view: EditorView) => void>(() => {});
+  const linkNow = React.useRef(() => {});
+  const takePictures = React.useRef<
+    (
+      view: EditorView,
+      pictures: { files: File[]; alt?: string },
+      drop?: { x: number; y: number },
+    ) => Promise<void>
+  >(async () => {});
 
   const run = React.useCallback((fn: (ctx: Ctx) => unknown) => editor.current?.action(fn), []);
 
-  const choose = React.useCallback(
-    (item: Block | LinkTarget, kind: "slash" | "page" | undefined = menuRef.current?.kind) => {
-      if (!kind) return;
-      run((ctx) => {
-        const view = ctx.get(editorViewCtx);
-        // Read the trigger text again now, since the menu can trail the last keystroke.
-        const at = triggerAt(view, kind);
-        if (!at) return;
-        if (kind === "page" && "path" in item) {
-          // Replace "[[query" with the page title, linked relative to this page.
-          const link = view.state.schema.marks.link.create({
-            href: relativeLink(latest.current.pagePath, item.path),
-          });
-          const tr = view.state.tr.insertText(item.title, at.from, at.to);
-          tr.addMark(at.from, at.from + item.title.length, link).removeStoredMark(link.type);
-          view.dispatch(tr);
-        } else if (kind === "slash" && "id" in item) {
-          view.dispatch(view.state.tr.delete(at.from, at.to));
-          if (item.id === "page") view.dispatch(view.state.tr.insertText("[["));
-          else item.run?.(ctx);
-        }
-        view.focus();
-      });
-      setMenu(null);
-    },
-    [latest, run, setMenu],
-  );
+  const itemsFor = (menu: Trigger | null): MenuItem[] => {
+    if (!menu) return [];
+    const query = menu.query.trim();
+    const { targets: all, pagePath: path, onCreatePage: create } = latest.current;
+    const links = all.map((p): MenuItem => ({
+      id: p.path,
+      label: p.title || "Untitled",
+      words: p.folder,
+      hint: p.folder,
+      icon: FileTextIcon,
+      run: (v) => insertPageLink(v, path, p),
+    }));
+    if (menu.kind === "page") {
+      const [name, part] = query.split("#").map((s) => s.trim());
+      if (part !== undefined) {
+        // `[[#` is this page, whose headings may have changed since it was last saved.
+        const own: LinkTarget = { title: "This page", path, folder: "" };
+        const page = name ? all.find((p) => p.path === ranked(links, name)[0]?.id) : own;
+        const doc = editor.current?.action((ctx) => ctx.get(editorViewCtx).state.doc);
+        const sections = page === own ? doc && headingsOf(doc) : page?.sections?.();
+        const rows = (sections ?? []).map((h): MenuItem => ({
+          id: h.id,
+          label: h.text || "Untitled",
+          group: page!.title || "Untitled",
+          icon: SubheadingIcon,
+          run: (v) => insertPageLink(v, path, page!, h),
+        }));
+        return ranked(rows, part).slice(0, 20);
+      }
+      const hits = ranked(links, query).slice(0, 8);
+      const known = all.some((p) => p.title.toLowerCase() === query.toLowerCase());
+      if (!query || known || !create) return hits;
+      return [
+        ...hits,
+        {
+          id: "new",
+          label: `New page “${query}”`,
+          icon: NewPageIcon,
+          run: (v) => insertPageLink(v, path, create(query)),
+        },
+      ];
+    }
+    const blocks: MenuItem[] = [
+      ...kindsFor(mdx).map((kind): MenuItem => ({
+        id: kind.id,
+        label: kind.label,
+        icon: kind.icon,
+        group: "Basic blocks",
+        hint: kind.hint,
+        code: true,
+        words: kind.words,
+        run: (v) => void turnInto(v, kind.id),
+      })),
+      {
+        id: "page",
+        label: "Link to a page",
+        icon: FileTextIcon,
+        group: "Insert",
+        hint: "[[",
+        code: true,
+        words: "mention wiki reference internal",
+        run: (v) => v.dispatch(v.state.tr.insertText("[[")),
+      },
+      {
+        id: "table",
+        label: "Table",
+        icon: TableIcon,
+        group: "Insert",
+        words: "grid rows columns",
+        run: (v) => insertBlock(v, newTable(v.state.schema, 2, 3)),
+      },
+      {
+        id: "image",
+        label: "Image",
+        icon: ImageIcon,
+        group: "Insert",
+        words: "picture photo screenshot upload",
+        run: (v) => setPicking(under(v, host.current!, v.state.selection.from, 320, PICKER_HEIGHT)),
+      },
+      {
+        id: "divider",
+        label: "Divider",
+        icon: DividerIcon,
+        group: "Insert",
+        hint: "---",
+        code: true,
+        words: "rule line separator hr",
+        run: (v) => insertBlock(v, v.state.schema.nodes.hr.create()),
+      },
+      ...(mdx ? mdxItems(about) : []),
+    ];
+    if (!query) return blocks;
+    // Once something is typed the best match leads, whatever group it's from.
+    const hits = ranked(blocks, query).map((item) => ({ ...item, group: undefined }));
+    const named =
+      query.length > 1
+        ? ranked(links, query)
+            .filter((l) => l.label.toLowerCase().includes(query.toLowerCase()))
+            .slice(0, 4)
+            .map((item) => ({ ...item, group: "Pages" }))
+        : [];
+    return [...hits, ...named];
+  };
+  const itemsNow = React.useRef(itemsFor);
+  itemsNow.current = itemsFor;
+
+  const choose = React.useCallback((item: MenuItem) => {
+    const v = editor.current?.action((ctx) => ctx.get(editorViewCtx));
+    // Read the typed text again now, since the menu can trail the last keystroke.
+    const at = v && triggerAt(v.state);
+    if (!v || !at) return;
+    v.dispatch(withoutCommand(v.state, at));
+    item.run(v);
+    if (item.id !== "image") v.focus();
+  }, []);
 
   React.useEffect(() => {
-    if (!host.current) return;
+    const root = host.current;
+    if (!root) return;
     let cancelled = false;
     let instance: Editor | null = null;
+    let last = value;
+    let timer = 0;
 
-    // The providers decide visibility. Escape doesn't change the document, so it hides them directly.
-    const providers: Partial<Record<"slash" | "page", SlashProvider>> = {};
-
-    const closeIf = (kind: "slash" | "page") => {
-      if (menuRef.current?.kind === kind) setMenu(null);
+    /** Hands the page its Markdown. Once nothing is pending there's nothing to hand over. */
+    const report = () => {
+      window.clearTimeout(timer);
+      timer = 0;
+      if (!instance) return;
+      const markdown = readMarkdown(instance);
+      if (markdown === last) return;
+      last = markdown;
+      latest.current.onChange(markdown);
     };
 
-    // Opens the menu while the text before the cursor matches, and closes it when it stops matching.
-    const detect = (provider: SlashProvider, view: EditorView, kind: "slash" | "page") => {
-      // The provider reports text only for a focused, empty selection in a paragraph.
-      const found = provider.getContent(view) === undefined ? null : triggerAt(view, kind);
-      if (!found) {
-        closeIf(kind);
-        return false;
+    // Everything drawn around the cursor, worked out once per change.
+    const read = (v: EditorView, typed: boolean): Look => {
+      const { state } = v;
+      const { selection } = state;
+      const at = document.activeElement;
+      const inside = v.hasFocus() || root.parentElement?.contains(at) || inMenu();
+      // A card's fields are its own, so nothing here has to do with what's typed in them.
+      if (!inside || at?.closest(".docs-mdx-card")) return NOTHING;
+      const found = triggerAt(state);
+      if (!found) dismissed.current = null;
+      const open = typed || lookNow.current.menu?.from === found?.from;
+      const shown = found && open && dismissed.current !== found.from ? found : null;
+      // Words nobody would search a menu for: it was a slash, not a command.
+      const over =
+        shown?.kind === "slash" && shown.query.length > 6 && !itemsNow.current(shown).length;
+      const menu = shown && !over ? { ...shown, ...under(v, root, shown.from, 272, 336) } : null;
+      let bar: Look["bar"] = null;
+      const words =
+        selection instanceof TextSelection &&
+        !selection.empty &&
+        selection.$from.parent.type.name !== "code_block" &&
+        state.doc.textBetween(selection.from, selection.to).trim();
+      if (words && !selecting.current) {
+        const box = root.getBoundingClientRect();
+        const start = v.coordsAtPos(selection.from, 1);
+        const end = v.coordsAtPos(selection.to, -1);
+        // With the start scrolled out of sight, the bar goes under the end.
+        const above = start.top > 104;
+        bar = {
+          top: (above ? start.top - 8 : end.bottom + 8) - box.top,
+          left: Math.max(0, Math.min(start.left - box.left - 6, box.width - 306)),
+          above,
+          room: 0,
+          kind: kindOf(state),
+          marks: marksOf(state),
+        };
       }
-      if (dismissed.current === found.from) return false;
-      dismissed.current = null;
-      const open = menuRef.current;
-      if (!(open?.kind === kind && open.from === found.from && open.query === found.query)) {
-        if (open?.kind !== kind || open.query !== found.query) setActive(0);
-        setMenu({ kind, ...found });
-      }
-      return true;
+      const image =
+        selection instanceof NodeSelection && selection.node.type.name === "image"
+          ? { at: selection.from, alt: selection.node.attrs.alt as string }
+          : null;
+      const touch = byTouch
+        ? {
+            kind: kindOf(state),
+            marks: marksOf(state),
+            undo: undoDepth(state) > 0,
+            redo: redoDepth(state) > 0,
+          }
+        : null;
+      return { menu, bar, cell: cellAround(v), image, touch };
     };
 
-    // Menu keys and ⌘K. Set on the view itself, not as a plugin: ProseMirror asks the
-    // view's own props first, so Enter picks a menu item before the keymaps split the line.
-    const handleKeyDown = (view: EditorView, event: KeyboardEvent) => {
-      // Detection runs a tick after typing, so a fast Enter can arrive first. Fall back to the text itself.
-      const pending = (["page", "slash"] as const).find((k) => {
-        const t = triggerAt(view, k);
-        return t && dismissed.current !== t.from;
-      });
-      const open =
-        menuRef.current ?? (pending ? { kind: pending, query: "", from: 0, to: 0 } : null);
-      if (open) {
-        const now = triggerAt(view, open.kind);
-        if (!now) {
-          setMenu(null);
-        } else {
-          const list = itemsFor({ kind: open.kind, ...now });
-          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-            const step = event.key === "ArrowDown" ? 1 : -1;
-            if (list.length) setActive((activeRef.current + step + list.length) % list.length);
-            return true;
-          }
-          if ((event.key === "Enter" || event.key === "Tab") && list.length) {
-            choose(list[Math.min(activeRef.current, list.length - 1)], open.kind);
-            return true;
-          }
-          if (event.key === "Escape") {
-            dismissed.current = now.from;
-            setMenu(null);
-            providers[open.kind]?.hide();
-            return true;
-          }
-        }
-      }
-      // ⌘K makes a link: from the selection if there is one, otherwise a page link at the cursor.
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        if (view.state.selection.empty) view.dispatch(view.state.tr.insertText("[["));
-        else setLinking(true);
-        return true;
-      }
-      return false;
+    sync.current = (v) => {
+      const { doc } = v.state;
+      const changed = seen.current !== doc;
+      seen.current = doc;
+      const next = read(v, changed && !undone.getState(v.state));
+      const before = lookNow.current;
+      if (JSON.stringify(next) === JSON.stringify(before)) return;
+      if (next.menu?.query !== before.menu?.query || next.menu?.kind !== before.menu?.kind)
+        setActive(0);
+      if (!next.bar) setLinking(false);
+      if (next.image?.at !== before.image?.at) setAdded(null);
+      lookNow.current = next;
+      setLook(next);
+      // The reader moved on without choosing or typing anything more.
+      const left = before.menu && !next.menu && !changed && dismissed.current !== before.menu.from;
+      const back = left && takeBack(v.state, before.menu!, "moving on");
+      if (back) v.dispatch(back);
     };
 
-    const selection = tooltipFactory("CORPUS_SELECTION");
-    const slash = slashFactory("CORPUS_SLASH");
-    const pageLink = slashFactory("CORPUS_PAGE_LINK");
+    const cancel = (v: EditorView, menu: Trigger) => {
+      const back = takeBack(v.state, menu, "escape", !!itemsNow.current(menu).length);
+      if (back) return v.dispatch(back);
+      dismissed.current = menu.from;
+      sync.current(v);
+    };
 
-    createDocsEditor({
-      root: host.current,
+    const widgets = createWidgets((update) => {
+      if (!cancelled) setParts(update);
+    });
+
+    void createDocsEditor({
+      root,
       value,
-      onChange: (markdown) => latest.current.onChange(markdown),
-      plugins: [...selection, ...slash, ...pageLink, editingAids(setToolbar)],
+      mdx,
+      label,
+      nodeViews: {
+        code_block: codeView(widgets),
+        callout: calloutView(widgets),
+        table: tableView,
+        ...(mdx && { mdx_block: mdxView(widgets) }),
+      },
+      plugins: [
+        editingAids(
+          () => latest.current.placeholder,
+          (state) => (reading.current ? "Adding the picture" : mdx ? ruleHint(state) : null),
+        ),
+        typedLinks(() => latest.current),
+        markedBlock,
+        $prose(
+          () =>
+            new Plugin({
+              key: undone,
+              state: {
+                init: () => false,
+                apply: (tr, was) => (tr.docChanged ? isHistoryTransaction(tr) : was),
+              },
+              view: ({ state }) => {
+                seen.current = state.doc;
+                return {
+                  update: (v, prev) => {
+                    sync.current(v);
+                    if (prev.doc.eq(v.state.doc)) return;
+                    window.clearTimeout(timer);
+                    timer = window.setTimeout(report, 120);
+                  },
+                };
+              },
+            }),
+        ),
+      ].flat(),
       configure: (ctx) => {
-        ctx.update(editorViewOptionsCtx, (prev) => ({ ...prev, handleKeyDown }));
-        ctx.set(selection.key, {
-          view: (view: EditorView) =>
-            providerView(
-              new TooltipProvider({
-                content: els.toolbar,
-                debounce: 20,
-                offset: 8,
-                shouldShow: (v) => {
-                  const { empty } = v.state.selection;
-                  const inCode = v.state.selection.$from.parent.type.name === "code_block";
-                  const focused = v.hasFocus() || els.toolbar.contains(document.activeElement);
-                  if (empty || inCode || !focused || !v.editable) {
-                    if (!els.toolbar.contains(document.activeElement)) setLinking(false);
-                    return false;
-                  }
-                  setMarks(readMarks(v));
-                  return true;
-                },
-              }),
-              view,
-            ),
-        });
-        ctx.set(slash.key, {
-          view: (view: EditorView) => {
-            const provider: SlashProvider = new SlashProvider({
-              content: els.slash,
-              debounce: 0,
-              offset: 6,
-              shouldShow: (v) => detect(provider, v, "slash"),
+        ctx.update(editorViewOptionsCtx, (prev) => ({
+          ...prev,
+          // On the view itself, not as a plugin: ProseMirror asks the view's own props first,
+          // so Enter picks a menu item before the keymaps split the line.
+          handleKeyDown: (v, event) => {
+            if (event.isComposing) return false;
+            const { menu } = lookNow.current;
+            if (menu) {
+              const list = itemsNow.current(menu);
+              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                const by = event.key === "ArrowDown" ? 1 : -1;
+                if (list.length) setActive((activeNow.current + by + list.length) % list.length);
+                return true;
+              }
+              if ((event.key === "Enter" || event.key === "Tab") && list.length) {
+                choose(list[Math.min(activeNow.current, list.length - 1)]);
+                return true;
+              }
+              if (event.key === "Escape") {
+                cancel(v, menu);
+                return true;
+              }
+            }
+            return handleKeys(v, event, {
+              leaveTop: latest.current.onLeaveTop && (() => latest.current.onLeaveTop?.()),
+              link: () => linkNow.current(),
             });
-            providers.slash = provider;
-            return providerView(provider, view);
           },
-        });
-        ctx.set(pageLink.key, {
-          view: (view: EditorView) => {
-            const provider: SlashProvider = new SlashProvider({
-              content: els.page,
-              debounce: 0,
-              offset: 6,
-              shouldShow: (v) => detect(provider, v, "page"),
-            });
-            providers.page = provider;
-            return providerView(provider, view);
+          handleTextInput: (v, from, to, text) => handleTyping(v, from, to, text, mdx),
+          handlePaste: (v, { clipboardData }) => {
+            const { pagePath: path, pages: all } = latest.current;
+            const pictures = pastedPictures(clipboardData);
+            if (!pictures)
+              return handleAddress(v, clipboardData?.getData("text/plain") ?? "", path, all);
+            void takePictures.current(v, pictures);
+            return true;
           },
-        });
+          // Files are the page's to catch, since they can also land beside the text.
+          handleDrop: (v, event) =>
+            !!event.dataTransfer?.files.length ||
+            dropPage(v, event, latest.current.pagePath, latest.current.pages),
+          handleClick: (v, _pos, event) => {
+            const anchor = event.target instanceof Element ? event.target.closest("a[href]") : null;
+            if (!anchor || event.button || event.shiftKey || event.altKey) return false;
+            if (!v.state.selection.empty) return false;
+            const { pagePath: path, pages: all } = latest.current;
+            return openLink(readLink(anchor.getAttribute("href") ?? "", path, all));
+          },
+        }));
       },
     }).then((created) => {
       if (cancelled) {
@@ -604,431 +562,366 @@ export function DocsEditor({
       }
       instance = created;
       editor.current = created;
-      if (autoFocus) created.action((ctx) => ctx.get(editorViewCtx).focus());
+      const v = created.action((ctx) => ctx.get(editorViewCtx));
+      setView(v);
+      if (autoFocus) v.focus();
     });
 
-    const node = host.current;
+    const settle = () => {
+      if (timer) report();
+    };
+    // The window can close, or the reader can leave the page, between a keystroke and its report.
+    window.addEventListener("pagehide", settle);
+    root.addEventListener("focusout", settle);
     return () => {
+      settle();
       cancelled = true;
+      window.removeEventListener("pagehide", settle);
+      root.removeEventListener("focusout", settle);
       editor.current = null;
+      setView(null);
+      setParts([]);
       void instance?.destroy();
       // destroy() leaves Milkdown's DOM behind, and Strict Mode mounts twice.
-      node.replaceChildren();
+      root.replaceChildren();
     };
     // The editor loads `value` once. The parent remounts it to load new content.
   }, []);
 
-  // The block the pointer is over, for the "+" beside it.
-  const hoverBlock = React.useRef<{ el: HTMLElement } | null>(null);
-  const [handleTop, setHandleTop] = React.useState<number | null>(null);
-
-  /** Opens an empty line below the hovered block and starts a slash command there. */
-  const addBelow = () => {
-    const el = hoverBlock.current?.el;
-    if (!el) return;
-    run((ctx) => {
-      const view = ctx.get(editorViewCtx);
-      const inside = view.state.doc.resolve(view.posAtDOM(el, 0));
-      const after = inside.depth > 0 ? inside.after(1) : inside.pos;
-      const { paragraph } = view.state.schema.nodes;
-      let tr = view.state.tr.insert(after, paragraph.create());
-      tr = tr.setSelection(TextSelection.create(tr.doc, after + 1)).insertText("/");
-      view.dispatch(tr.scrollIntoView());
-      view.focus();
-    });
-  };
-
-  // The formatting bar's buttons, mapped to Milkdown commands.
-  const act = (action: ToolbarAction) => {
-    const toggleList = (kind: "bullet" | "ordered", wrap: typeof wrapInBulletListCommand.key) =>
-      run((ctx) => {
-        const view = ctx.get(editorViewCtx);
-        const now = readToolbar(view).list;
-        // A to-do list switches back to plain items; the same list type again lifts it out.
-        if (now === "task" && kind === "bullet") return toggleTaskList(ctx);
-        if (now === kind) return callCommand(liftListItemCommand.key)(ctx);
-        return callCommand(wrap)(ctx);
-      });
-    switch (action) {
-      case "paragraph":
-        run(callCommand(turnIntoTextCommand.key));
-        break;
-      case "h1":
-      case "h2":
-      case "h3":
-        run(callCommand(wrapInHeadingCommand.key, Number(action[1])));
-        break;
-      case "strong":
-        run(callCommand(toggleStrongCommand.key));
-        break;
-      case "emphasis":
-        run(callCommand(toggleEmphasisCommand.key));
-        break;
-      case "strike":
-        run(callCommand(toggleStrikethroughCommand.key));
-        break;
-      case "code":
-        run(callCommand(toggleInlineCodeCommand.key));
-        break;
-      case "link":
-        run((ctx) => {
-          const view = ctx.get(editorViewCtx);
-          // With nothing selected, a link means a page link at the cursor.
-          if (view.state.selection.empty) view.dispatch(view.state.tr.insertText("[["));
-          else {
-            setMarks(readMarks(view));
-            setLinking(true);
-          }
-        });
-        break;
-      case "bullet":
-        toggleList("bullet", wrapInBulletListCommand.key);
-        break;
-      case "ordered":
-        toggleList("ordered", wrapInOrderedListCommand.key);
-        break;
-      case "task":
-        run(toggleTaskList);
-        break;
-      case "quote":
-        run((ctx) => {
-          const view = ctx.get(editorViewCtx);
-          if (readToolbar(view).quote) return lift(view.state, view.dispatch);
-          return callCommand(wrapInBlockquoteCommand.key)(ctx);
-        });
-        break;
-      case "codeBlock":
-        run((ctx) =>
-          readToolbar(ctx.get(editorViewCtx)).block === "code"
-            ? callCommand(turnIntoTextCommand.key)(ctx)
-            : callCommand(createCodeBlockCommand.key)(ctx),
+  React.useImperativeHandle(
+    api,
+    () => ({
+      focus: (at) => {
+        if (!view) return;
+        const { tr, doc } = view.state;
+        view.dispatch(
+          tr.setSelection(at === "start" ? Selection.atStart(doc) : Selection.atEnd(doc)),
         );
-        break;
-      case "divider":
-        run(callCommand(insertHrCommand.key));
-        break;
-      case "table":
-        run(callCommand(insertTableCommand.key, { row: 3, col: 3 }));
-        break;
-      case "undo":
-        run(callCommand(undoCommand.key));
-        break;
-      case "redo":
-        run(callCommand(redoCommand.key));
-        break;
-    }
-    run((ctx) => ctx.get(editorViewCtx).focus());
-  };
-
-  const applyLink = (href: string) => {
-    const clean = href.trim();
-    if (!clean) return;
-    run(callCommand(marks.link ? updateLinkCommand.key : toggleLinkCommand.key, { href: clean }));
-    setLinking(false);
-    run((ctx) => ctx.get(editorViewCtx).focus());
-  };
-
-  return (
-    <>
-      <EditorToolbar state={toolbar} onAction={act} className="sticky top-14 z-10 mb-6 md:top-14" />
-      <div
-        className="group/editor relative md:-ml-12 md:pl-12"
-        onMouseMove={(e) => {
-          const root = host.current?.querySelector(".docs-prose");
-          if (!root) return;
-          // The top-level block under the pointer, like a paragraph, heading, or list.
-          let el = e.target instanceof Element ? e.target : null;
-          while (el && el.parentElement !== root) el = el.parentElement;
-          if (el instanceof HTMLElement && el !== hoverBlock.current?.el) {
-            const hostTop = host.current!.getBoundingClientRect().top;
-            const box = el.getBoundingClientRect();
-            const line = parseFloat(getComputedStyle(el).lineHeight) || 24;
-            hoverBlock.current = { el };
-            setHandleTop(box.top - hostTop + Math.min(line, box.height) / 2 - 12);
-          }
-        }}
-        onMouseLeave={() => {
-          hoverBlock.current = null;
-          setHandleTop(null);
-        }}
-      >
-        {handleTop !== null && (
-          <button
-            type="button"
-            aria-label="Add a block below"
-            title="Add a block below"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={addBelow}
-            style={{ top: handleTop }}
-            className="absolute left-3 hidden size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity outline-none group-hover/editor:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-3 focus-visible:ring-ring/50 md:flex [&_svg]:size-4"
-          >
-            <PlusIcon />
-          </button>
-        )}
-        <div ref={host} data-docs-editor className="relative" />
-      </div>
-
-      {createPortal(
-        linking ? (
-          <LinkForm
-            current={marks.link}
-            targets={targets}
-            pagePath={pagePath}
-            onApply={applyLink}
-            onRemove={() => {
-              run(callCommand(toggleLinkCommand.key));
-              setLinking(false);
-            }}
-            onCancel={() => {
-              setLinking(false);
-              run((ctx) => ctx.get(editorViewCtx).focus());
-            }}
-          />
-        ) : (
-          <div
-            role="toolbar"
-            aria-label="Format"
-            className="flex items-center gap-0.5 rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10"
-          >
-            {(
-              [
-                ["Bold", BoldIcon, marks.strong, () => run(callCommand(toggleStrongCommand.key))],
-                [
-                  "Italic",
-                  ItalicIcon,
-                  marks.emphasis,
-                  () => run(callCommand(toggleEmphasisCommand.key)),
-                ],
-                [
-                  "Strikethrough",
-                  StrikethroughIcon,
-                  marks.strike,
-                  () => run(callCommand(toggleStrikethroughCommand.key)),
-                ],
-                ["Code", CodeIcon, marks.code, () => run(callCommand(toggleInlineCodeCommand.key))],
-                ["Link", LinkIcon, !!marks.link, () => setLinking(true)],
-              ] as const
-            ).map(([label, Icon, on, action]) => (
-              <button
-                key={label}
-                type="button"
-                aria-label={label}
-                aria-pressed={on}
-                title={label}
-                // Keep the editor's selection while clicking.
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={action}
-                className={cn(
-                  "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors outline-none hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 [&_svg]:size-4",
-                  on && "bg-sidebar-accent text-foreground",
-                )}
-              >
-                <Icon />
-              </button>
-            ))}
-          </div>
-        ),
-        els.toolbar,
-      )}
-
-      {createPortal(
-        menu?.kind === "slash" ? (
-          <MenuList
-            label="Insert a block"
-            items={items as Block[]}
-            active={active}
-            onChoose={choose}
-            empty="No block matches."
-            render={(b) => (
-              <>
-                <b.icon className="size-4 text-muted-foreground" />
-                <span className="flex-1">{b.label}</span>
-                {b.hint && (
-                  <span className="font-mono text-xs text-muted-foreground">{b.hint}</span>
-                )}
-              </>
-            )}
-          />
-        ) : null,
-        els.slash,
-      )}
-
-      {createPortal(
-        menu?.kind === "page" ? (
-          <MenuList
-            label="Link to a page"
-            items={items as LinkTarget[]}
-            active={active}
-            onChoose={choose}
-            empty="No page matches. Keep typing, or press Escape."
-            render={(p) => (
-              <>
-                <FileTextIcon className="size-4 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">{p.title}</span>
-                <span className="text-xs text-muted-foreground">{p.folder}</span>
-              </>
-            )}
-          />
-        ) : null,
-        els.page,
-      )}
-    </>
+        view.focus();
+      },
+      append: (markdown) =>
+        run((ctx) => {
+          const v = ctx.get(editorViewCtx);
+          const added = ctx.get(parserCtx)(markdown);
+          const { doc, tr } = v.state;
+          // An empty line at the end was somewhere to type, and the new words take its place.
+          const last = doc.lastChild!;
+          const blank = last.type.name === "paragraph" && !last.content.size;
+          const at = doc.content.size - (blank ? last.nodeSize : 0);
+          tr.replaceWith(at, doc.content.size, added.content);
+          v.dispatch(tr.setSelection(Selection.near(tr.doc.resolve(at + 1))));
+          const el = v.nodeDOM(at);
+          if (!(el instanceof HTMLElement)) return;
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          for (let node: Element | null = el; node; node = node.nextElementSibling)
+            glow(node, "var(--good-soft)");
+        }),
+      add: (markdown, before) =>
+        run((ctx) => {
+          const v = ctx.get(editorViewCtx);
+          const added = ctx.get(parserCtx)(markdown);
+          const { doc, tr } = v.state;
+          const next = headingsOf(doc).find((h) => before.includes(h.id));
+          const last = doc.lastChild!;
+          const blank = !next && last.type.name === "paragraph" && !last.content.size;
+          const end = next?.pos ?? doc.content.size;
+          const at = blank ? end - last.nodeSize : end;
+          tr.replaceWith(at, end, added.content);
+          let cursor = 0;
+          added.descendants((node, pos) => {
+            if (!cursor && node.isTextblock && !node.content.size) cursor = at + pos + 1;
+          });
+          if (cursor) tr.setSelection(TextSelection.create(tr.doc, cursor));
+          // A card takes the cursor itself, once it's drawn.
+          else openNextCard();
+          v.dispatch(tr);
+          v.focus();
+          const el = v.nodeDOM(at);
+          if (el instanceof HTMLElement) el.scrollIntoView({ behavior: "smooth", block: "center" });
+        }),
+    }),
+    [view, run],
   );
-}
 
-function MenuList<T>({
-  label,
-  items,
-  active,
-  onChoose,
-  render,
-  empty,
-}: {
-  label: string;
-  items: T[];
-  active: number;
-  onChoose: (item: T) => void;
-  render: (item: T) => React.ReactNode;
-  empty: string;
-}) {
-  const list = React.useRef<HTMLDivElement>(null);
-  // Arrow keys move the highlight past the menu's edge, so keep it in view.
+  // Choosing text with the mouse shows the bar when the mouse lets go, not on every letter.
   React.useEffect(() => {
-    list.current
-      ?.querySelector<HTMLElement>('[aria-selected="true"]')
-      ?.scrollIntoView({ block: "nearest" });
-  }, [active]);
+    if (!view) return;
+    const down = () => {
+      selecting.current = true;
+    };
+    const up = () => {
+      if (!selecting.current) return;
+      selecting.current = false;
+      // The selection itself settles after the event.
+      window.setTimeout(() => !view.isDestroyed && sync.current(view));
+    };
+    view.dom.addEventListener("mousedown", down);
+    window.addEventListener("mouseup", up);
+    return () => {
+      view.dom.removeEventListener("mousedown", down);
+      window.removeEventListener("mouseup", up);
+    };
+  }, [view]);
+
+  const mark = (name: Mark) => {
+    run(callCommand(COMMANDS[name].key));
+    view?.focus();
+  };
+
+  const showPicture = (v: EditorView, picture: Picture) => {
+    const at = addPicture(v, picture);
+    v.focus();
+    if (at === null) return;
+    // Selected, so its card opens and it can be described while it's on the writer's mind.
+    v.dispatch(v.state.tr.setSelection(NodeSelection.create(v.state.doc, at)));
+    setAdded(at);
+  };
+  takePictures.current = async (v, { files, alt }, drop) => {
+    reading.current = true;
+    openLine(v, drop);
+    const pictures = await embedImages(files);
+    reading.current = false;
+    if (v.isDestroyed) return;
+    if (!pictures.length) closeLine(v);
+    for (const picture of pictures) showPicture(v, { ...picture, alt: alt || picture.alt });
+  };
+  React.useEffect(
+    () =>
+      view
+        ? catchFiles(view, (files, at) => void takePictures.current(view, { files }, at))
+        : undefined,
+    [view],
+  );
+
+  /** Links the selected words, or changes the link the cursor is in, or adds one to a page. */
+  const startLink = () => {
+    if (!view) return;
+    const { selection, tr } = view.state;
+    if (selection.empty) {
+      if (!selectLink(view, selection.from)) return view.dispatch(tr.insertText("[["));
+      sync.current(view);
+    }
+    setLinking(true);
+  };
+  linkNow.current = startLink;
+
+  const applyLink = (href: string, now: Marks) => {
+    if (href.trim())
+      run(
+        callCommand(now.link ? updateLinkCommand.key : toggleLinkCommand.key, {
+          href: href.trim(),
+        }),
+      );
+    setLinking(false);
+    view?.focus();
+  };
+
+  const { menu, bar } = look;
+  const items = itemsFor(menu);
+  const route = pages.find((p) => p.path === pagePath)?.route;
+  // Links in the captions of examples, which are fields of their own.
+  const captions = {
+    resolve(link: string) {
+      const to = readLink(link, pagePath, pages);
+      return to.kind === "page" && to.page.route ? href(to.page.route, to.section) : undefined;
+    },
+  };
+  const box = host.current;
+  /** Where a menu goes, and which way it grows. */
+  const float = (at: Spot): React.HTMLAttributes<HTMLDivElement> => ({
+    className: cn("absolute z-40", at.above && "-translate-y-full"),
+    style: { top: at.top, left: at.left },
+  });
+
   return (
     <div
-      ref={list}
-      role="listbox"
-      aria-label={label}
-      className="max-h-72 w-64 overflow-y-auto rounded-lg bg-popover p-1 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10"
+      data-inline={gutter ? undefined : ""}
+      className={cn("relative", className)}
+      data-docs-editor
+      // Keys the editor used are its own. ⌘B is bold here, and the sidebar's everywhere else.
+      onKeyDown={(e) => {
+        if (e.isDefaultPrevented() && (e.metaKey || e.ctrlKey)) e.stopPropagation();
+      }}
+      onFocus={() => view && sync.current(view)}
+      // Leaving the editor closes whatever was open, since no typing follows to do it.
+      onBlur={(e) => {
+        if (!view || e.currentTarget.contains(e.relatedTarget)) return;
+        window.setTimeout(() => {
+          if (!view.isDestroyed && !inMenu()) sync.current(view);
+        });
+      }}
     >
-      {items.length === 0 ? (
-        <p className="px-2 py-1.5 text-muted-foreground">{empty}</p>
-      ) : (
-        items.map((item, i) => (
-          <button
-            key={i}
-            type="button"
-            role="option"
-            aria-selected={i === active}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => onChoose(item)}
-            className={cn(
-              "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none",
-              i === active && "bg-accent text-accent-foreground",
+      <div ref={host} className="relative" />
+
+      {view && box && (
+        <>
+          {gutter && (
+            <BlockGutter
+              view={view}
+              host={box}
+              mdx={mdx}
+              onAdd={(spot: BlockSpot) => {
+                addAfter(view, spot);
+                view.focus();
+                // The slash is typed for the reader, so the menu opens on the new line.
+                view.dispatch(view.state.tr.insertText("/"));
+              }}
+              linkTo={
+                route
+                  ? ({ pos }) =>
+                      addressOf(route, headingsOf(view.state.doc).find((h) => h.pos === pos)?.id)
+                  : undefined
+              }
+            />
+          )}
+          <DropCaret view={view} host={box} />
+          <TableTools view={view} host={box} cursor={look.cell} />
+          <LinkCard
+            view={view}
+            host={box}
+            pagePath={pagePath}
+            pages={pages}
+            quiet={!!menu || !!bar}
+            onOpen={openLink}
+            onEdit={() => {
+              view.focus();
+              sync.current(view);
+              setLinking(true);
+            }}
+          />
+          {look.image && (
+            <ImageCard
+              key={look.image.at}
+              view={view}
+              host={box}
+              pos={look.image.at}
+              description={look.image.alt}
+              fresh={look.image.at === added}
+            />
+          )}
+
+          <ReadingContext value={captions}>
+            {parts.map((part) =>
+              createPortal(
+                part.kind === "code" ? (
+                  <CodeHead widget={part} view={view} />
+                ) : part.kind === "callout" ? (
+                  <CalloutTonePicker widget={part} view={view} />
+                ) : (
+                  <MdxCard widget={part} view={view} about={about} onLeaveTop={onLeaveTop} />
+                ),
+                part.dom,
+                part.id,
+              ),
             )}
-          >
-            {render(item)}
-          </button>
-        ))
+          </ReadingContext>
+
+          {picking && (
+            <div {...float(picking)}>
+              <ImagePicker
+                onPick={(picture) => {
+                  setPicking(null);
+                  showPicture(view, picture);
+                }}
+                onClose={(back) => {
+                  setPicking(null);
+                  if (back) view.focus();
+                }}
+              />
+            </div>
+          )}
+
+          {menu && (
+            <div {...float(menu)}>
+              <Menu
+                label={menu.kind === "slash" ? "Add a block" : "Link to a page"}
+                items={items}
+                room={menu.room}
+                active={Math.min(active, items.length - 1)}
+                empty={menu.kind === "slash" ? "No block matches." : "No page matches."}
+                onActive={setActive}
+                onChoose={choose}
+              />
+            </div>
+          )}
+
+          {/* On a phone the system's own menu is over selected words, and the tools are below. */}
+          {bar && (linking || !byTouch) && (
+            <div {...float(bar)}>
+              {linking ? (
+                <LinkForm
+                  current={bar.marks.link}
+                  targets={targets}
+                  pagePath={pagePath}
+                  onApply={(href) => applyLink(href, bar.marks)}
+                  onRemove={() => {
+                    run(callCommand(toggleLinkCommand.key));
+                    setLinking(false);
+                    view.focus();
+                  }}
+                  onCancel={() => {
+                    setLinking(false);
+                    view.focus();
+                  }}
+                />
+              ) : (
+                <SelectionBar
+                  kind={bar.kind}
+                  marks={bar.marks}
+                  mdx={mdx}
+                  onKind={(kind) => {
+                    turnInto(view, kind);
+                    view.focus();
+                  }}
+                  onMark={mark}
+                  onLink={() => setLinking(true)}
+                  editorElement={() => view.dom}
+                />
+              )}
+            </div>
+          )}
+
+          {look.touch && !linking && !picking && !look.image && (
+            <TouchBar
+              kind={look.touch.kind}
+              marks={look.touch.marks}
+              mdx={mdx}
+              canUndo={look.touch.undo}
+              canRedo={look.touch.redo}
+              onAdd={() => {
+                const spot = blockAround(view.state);
+                const { parent } = view.state.selection.$from;
+                // On an empty line the menu opens right there.
+                const here = parent.type.name === "paragraph" && !parent.content.size;
+                if (!here && spot) addAfter(view, spot);
+                view.dispatch(view.state.tr.insertText("/"));
+              }}
+              onKind={(kind) => turnInto(view, kind)}
+              onMark={mark}
+              onLink={startLink}
+              onUndo={() => run(callCommand(undoCommand.key))}
+              onRedo={() => run(callCommand(redoCommand.key))}
+              onDone={() => view.dom.blur()}
+            />
+          )}
+        </>
       )}
     </div>
   );
 }
 
-/** Inside the selection toolbar: link to a page by name, or paste any URL. */
-function LinkForm({
-  current,
-  targets,
-  pagePath,
-  onApply,
-  onRemove,
-  onCancel,
-}: {
-  current: string | null;
-  targets: LinkTarget[];
-  pagePath: string;
-  onApply: (href: string) => void;
-  onRemove: () => void;
-  onCancel: () => void;
-}) {
-  const [text, setText] = React.useState(current ?? "");
-  const [active, setActive] = React.useState(0);
-  const pages = targets.filter((p) => matches(`${p.title} ${p.folder}`, text)).slice(0, 5);
-  // Something that looks like an address links as typed. Otherwise the top page wins.
-  const literal = /^(https?:\/\/|mailto:|\.{0,2}\/|#)/.test(text.trim());
-  const options = [
-    ...(literal ? [{ kind: "url" as const }] : []),
-    ...pages.map((p) => ({ kind: "page" as const, page: p })),
-  ];
-
-  const pick = (i: number) => {
-    const option = options[i];
-    if (!option) return;
-    onApply(option.kind === "url" ? text : relativeLink(pagePath, option.page.path));
-  };
-
-  return (
-    <div className="w-72 rounded-lg bg-popover p-1.5 text-sm text-popover-foreground shadow-md ring-1 ring-foreground/10">
-      <input
-        autoFocus
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setActive(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            setActive((i) =>
-              options.length
-                ? (i + (e.key === "ArrowDown" ? 1 : -1) + options.length) % options.length
-                : 0,
-            );
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            pick(active);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
-        placeholder="Search pages or paste a link"
-        aria-label="Link to"
-        className="h-8 w-full rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-      />
-      <div role="listbox" aria-label="Link options" className="mt-1">
-        {options.map((option, i) => (
-          <button
-            key={option.kind === "url" ? "url" : option.page.path}
-            type="button"
-            role="option"
-            aria-selected={i === active}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => pick(i)}
-            className={cn(
-              "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left outline-none",
-              i === active && "bg-accent text-accent-foreground",
-            )}
-          >
-            {option.kind === "url" ? (
-              <>
-                <LinkIcon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">Link to {text.trim()}</span>
-              </>
-            ) : (
-              <>
-                <FileTextIcon className="size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0 flex-1 truncate">{option.page.title}</span>
-                <span className="text-xs text-muted-foreground">{option.page.folder}</span>
-              </>
-            )}
-          </button>
-        ))}
-        {current && (
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={onRemove}
-            className="mt-1 flex w-full items-center rounded-md px-2 py-1.5 text-left text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground"
-          >
-            Remove link
-          </button>
-        )}
-      </div>
-    </div>
-  );
+/** Opens what a link points at. A page opens here, and another site in its own tab. */
+function openLink(info: LinkInfo): boolean {
+  if (info.kind === "page" && info.page.route) navigate(info.page.route, info.section);
+  else if (info.kind === "site") window.open(info.url, "_blank", "noopener,noreferrer");
+  else return false;
+  return true;
 }
+
+/** A table in a box that scrolls sideways, so a wide one never widens the page. */
+const tableView = () => {
+  const dom = document.createElement("div");
+  dom.className = "docs-table";
+  const table = dom.appendChild(document.createElement("table"));
+  return { dom, contentDOM: table.appendChild(document.createElement("tbody")) };
+};
