@@ -30,7 +30,7 @@ function attrs(s: string) {
 }
 
 const ITEM = /^(?:[-*]|\d+[.)])(?:\s+|$)/;
-const PREVIEW_LINE = /^<Preview\b([^>]*)\/>$/;
+const PREVIEW_LINE = /^<Preview\b((?:"[^"]*"|[^">])*)\/>$/;
 
 /** Parses the small MDX dialect Corpus pages use. Unknown syntax falls back to paragraphs. */
 export function parseMdx(src: string): Block[] {
@@ -76,7 +76,7 @@ export function parseMdx(src: string): Block[] {
       blocks.push({ t: "code", lang, text: body.join("\n"), key });
       continue;
     }
-    const tag = trimmed.match(/^<(Do|Dont|Callout)\b([^>]*)>(.*)$/);
+    const tag = trimmed.match(/^<(Do|Dont|Callout)\b((?:"[^"]*"|[^">])*)>(.*)$/);
     if (tag) {
       const name = tag[1];
       const a = attrs(tag[2]);

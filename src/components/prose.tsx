@@ -12,7 +12,7 @@ import {
   type Reading,
   type Refs,
 } from "@/components/inline-markdown";
-import { MDX_BLOCK, MdxBlock } from "@/components/mdx-block";
+import { ExamplePair, MDX_BLOCK, MdxBlock, hasFigure } from "@/components/mdx-block";
 import { TONES } from "@/components/callout-tones";
 import { cn } from "@/lib/utils";
 import type { CalloutTone } from "@core/markdown/callouts";
@@ -52,22 +52,15 @@ function blocks(nodes: MdNode[] = [], refs: Refs, body: string, idFor?: (text: s
     const node = nodes[i];
     const mdx = mdxOf(node, body);
     if (mdx !== null) {
-      // A Do and the Don't after it read side by side when either shows what it means.
       const next = nodes[i + 1] && mdxOf(nodes[i + 1], body);
-      const pair =
-        next &&
-        /^<Do\b/.test(mdx.trim()) &&
-        /^<Dont\b/.test(next.trim()) &&
-        /<Preview\b/.test(mdx + next);
+      const pair = next && /^<Do\b/.test(mdx.trim()) && /^<Dont\b/.test(next.trim());
       if (pair) i++;
       out.push(
         pair ? (
-          <div key={i} className="@container">
-            <div className="grid gap-6 @lg:grid-cols-2">
-              <MdxBlock source={mdx} />
-              <MdxBlock source={next} />
-            </div>
-          </div>
+          <ExamplePair key={i} figures={hasFigure(mdx) || hasFigure(next)}>
+            <MdxBlock source={mdx} />
+            <MdxBlock source={next} />
+          </ExamplePair>
         ) : (
           <MdxBlock key={i} source={mdx} />
         ),

@@ -35,6 +35,7 @@ import { markdownStyle } from "@core/markdown/style";
 
 import { callout } from "./callout";
 import { codeColors } from "./code-colors";
+import { mdxBlocks } from "./mdx-node";
 
 /**
  * A line without the spaces at its ends. They mean nothing on a page, and Markdown can only
@@ -156,6 +157,8 @@ export type DocsEditorOptions = {
   root: HTMLElement;
   /** The page body as Markdown, without frontmatter. */
   value: string;
+  /** An MDX page, whose Do, Don't, Callout, and Preview blocks are blocks here too. */
+  mdx?: boolean;
   /** More plugins, like the toolbar and menus, and their setup. */
   plugins?: MilkdownPlugin[];
   configure?: (ctx: Ctx) => void;
@@ -167,6 +170,7 @@ export type DocsEditorOptions = {
 export function createDocsEditor({
   root,
   value,
+  mdx = false,
   plugins = [],
   configure,
   nodeViews = {},
@@ -206,6 +210,7 @@ export function createDocsEditor({
     .use(cells.flat())
     .use(link)
     .use(callout)
+    .use(mdx ? mdxBlocks : [])
     .use(history)
     .use(clipboard)
     .use(cursor)

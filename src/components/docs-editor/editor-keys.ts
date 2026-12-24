@@ -22,6 +22,7 @@ import {
   type BlockKind,
   type BlockSpot,
 } from "./blocks";
+import { enterCard } from "./mdx-node";
 import type { LinkTarget } from "./menus";
 import { addRow, cellAround, cellInfo, enterCell } from "./table-ops";
 import { linkAddress, linkTo, pageLink } from "./typed-links";
@@ -38,9 +39,13 @@ const KIND_KEYS: Record<string, BlockKind> = {
   KeyC: "code",
 };
 
-function selectBlock(view: EditorView, { pos }: BlockSpot) {
+/** Editors where Escape selected a whole block, so ↑ and ↓ go from block to block. */
+const byBlock = new WeakSet<EditorView>();
+
+export function selectBlock(view: EditorView, { pos }: Pick<BlockSpot, "pos">) {
   const { tr, doc } = view.state;
   view.dispatch(tr.setSelection(NodeSelection.create(doc, pos)).scrollIntoView());
+  byBlock.add(view);
 }
 
 /** The cursor at the end of a block's own line. */
@@ -58,6 +63,23 @@ export function lineAtEnd(view: EditorView) {
   if (last?.type.name !== "paragraph" || last.content.size)
     tr.insert(doc.content.size, schema.nodes.paragraph.create());
   view.dispatch(tr.setSelection(Selection.atEnd(tr.doc)).scrollIntoView());
+}
+
+/**
+ * Moves the cursor on from the edge of a block: to the nearest line of text, into a card's
+ * field, or onto a block that can only be selected. False when there's nothing above.
+ */
+export function stepFrom(view: EditorView, pos: number, by: -1 | 1): boolean {
+  const { doc, tr } = view.state;
+  const $pos = doc.resolve(pos);
+  const start = by > 0 ? pos : pos - ($pos.nodeBefore?.nodeSize ?? 0);
+  if (start < doc.content.size && enterCard(view, start, by > 0 ? "first" : "last")) return true;
+  const next = Selection.findFrom($pos, by);
+  if (next) view.dispatch(tr.setSelection(next).scrollIntoView());
+  else if (by > 0) lineAtEnd(view);
+  else return false;
+  view.focus();
+  return true;
 }
 
 export function handleKeys(
@@ -78,6 +100,7 @@ export function handleKeys(
   const mod = isMod(event);
   const plain = !mod && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
   const { key } = event;
+  if (!(selection instanceof NodeSelection)) byBlock.delete(view);
 
   if (mod && !event.altKey && key.toLowerCase() === "k") {
     actions.link();
@@ -116,8 +139,16 @@ export function handleKeys(
   // A whole block is selected, so keys move between blocks instead of letters.
   if (selection instanceof NodeSelection && selection.node.isBlock && spot) {
     if (key === "Enter" || key === "Escape") {
+      if (enterCard(view, spot.pos, "first")) return true;
       if (selection.node.isAtom) addAfter(view, spot);
       else enterBlock(view, spot);
+      return true;
+    }
+    // The cursor stopped on something that isn't text, like a line across, on its way by.
+    if (plain && !byBlock.has(view) && (key === "ArrowUp" || key === "ArrowDown")) {
+      const down = key === "ArrowDown";
+      if (!stepFrom(view, down ? selection.to : selection.from, down ? 1 : -1))
+        actions.leaveTop?.();
       return true;
     }
     if (plain && (key === "ArrowUp" || key === "ArrowDown")) {
@@ -217,6 +248,21 @@ export function handleKeys(
       view.dispatch(view.state.tr.setNodeMarkup(at, undefined, { language: fence[1] }));
       return true;
     }
+  }
+
+  // The next block is a card, so the cursor goes into its nearest field.
+  if (plain && selection.empty && $from.depth && (key === "ArrowUp" || key === "ArrowDown")) {
+    const by = key === "ArrowDown" ? 1 : -1;
+    const edge = by > 0 ? $from.after(1) : $from.before(1);
+    const card = by > 0 ? state.doc.resolve(edge).nodeAfter : state.doc.resolve(edge).nodeBefore;
+    const line = Selection.findFrom(
+      state.doc.resolve(by > 0 ? $from.after() : $from.before()),
+      by,
+      true,
+    );
+    const last = !line || (by > 0 ? line.from > edge : line.to < edge);
+    if (card?.type.name === "mdx_block" && last && view.endOfTextblock(by > 0 ? "down" : "up"))
+      return stepFrom(view, edge, by);
   }
 
   if (plain && selection.empty && key === "ArrowUp" && actions.leaveTop) {

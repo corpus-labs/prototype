@@ -4,6 +4,7 @@ import type { ToolId } from "@/components/tool-logo";
 import { agentStats, docsProjects, workspace } from "@/data/workspace";
 import { plugins } from "@/data/plugins";
 import type { ProjectId } from "@/lib/projects";
+import { listed } from "@/lib/utils";
 
 export type ProjectReader = { id: string; name: string; tool?: ToolId; how: string };
 
@@ -36,7 +37,5 @@ export function readersOf(project: ProjectId): ProjectReader[] {
 /** "Claude, Codex, and the help site", the way the readers are named in a sentence. */
 export function nameReaders(readers: ProjectReader[]) {
   // A tool's name is a name. A site and a bot are things, so they take "the".
-  const names = readers.map((r) => (r.tool ? r.name : `the ${r.name.toLowerCase()}`));
-  if (names.length < 3) return names.join(" and ");
-  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+  return listed(readers.map((r) => (r.tool ? r.name : `the ${r.name.toLowerCase()}`)));
 }

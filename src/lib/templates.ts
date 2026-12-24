@@ -1,6 +1,8 @@
-// Ways to start an empty docs page. Each is a shape to write into, in the house style, and
-// short enough that nobody has to delete much.
-import type { Template } from "@/components/written-page";
+// Ways to start: whole shapes for an empty docs page, and the parts a component's page can
+// still be missing. Each is in the house style, and short enough that nobody deletes much.
+import type { Part, Template } from "@/components/written-page";
+import { newPair } from "@/components/docs-editor/mdx-source";
+import { starterPreview } from "@/lib/component-docs";
 
 export const DOC_TEMPLATES: Template[] = [
   {
@@ -77,5 +79,30 @@ What it depends on, with numbers and dates where there are any.
 
 Who to ask, and what to send them.
 `,
+  },
+];
+
+/**
+ * What a component's page can still need, named the way its marks and facts name them. Rules
+ * and accessibility start as an empty item, since agents get every word on the page.
+ */
+export const componentParts = (id: string): Part[] => [
+  {
+    name: "Rules",
+    about: "When to use it, and what every tool has to follow",
+    body: "## When to use\n\n-\n\n## Rules\n\n-\n",
+    before: ["do-and-dont", "accessibility"],
+  },
+  {
+    name: "Examples",
+    about: "A do and a don’t, side by side",
+    body: `## Do and don’t\n\n${newPair(starterPreview(id)).join("\n\n")}\n`,
+    before: ["accessibility"],
+  },
+  {
+    name: "Accessibility",
+    about: "What it does with a keyboard and a screen reader",
+    body: "## Accessibility\n\n-\n",
+    before: [],
   },
 ];

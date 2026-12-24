@@ -28,7 +28,9 @@ export function writtenFrom(mdx: string) {
   const blocks = parseMdx(body);
   // A section the page doesn't have reads as missing, not as an empty list.
   const items = (key: string) => {
-    const list = blocks.flatMap((b) => (b.key === key && b.t === "ul" ? b.items : []));
+    const list = blocks
+      .flatMap((b) => (b.key === key && b.t === "ul" ? b.items : []))
+      .filter((item) => item.trim());
     return list.length ? list : undefined;
   };
   const summary = blocks.find((b) => b.key === "intro" && b.t === "p");
@@ -87,6 +89,14 @@ export function useComponentDocs(from: "saved" | "files" = "saved"): ComponentDo
   const { saved, files } = useStore();
   const source = from === "saved" ? saved : { ...saved, ...files };
   return components.map((c) => withWritten(c, source[c.id]));
+}
+
+/** A component as a new example first shows it: by name, wherever it has words on it. */
+export function starterPreview(id: string): string {
+  const c = components.find((x) => x.id === id);
+  if (!c) return "";
+  const words = c.props.find((p) => ["label", "title", "heading"].includes(p.name));
+  return `<Preview component="${id}"${words ? ` ${words.name}="${c.name}"` : ""} />`;
 }
 
 /** The four parts a component's page should have. Props come from the schema, so they're always there. */

@@ -69,6 +69,8 @@ export type AgentView = {
 };
 
 export type Template = { name: string; about: string; body: string };
+/** A section a page is still missing, and the sections it goes before, by their ids. */
+export type Part = Template & { before: string[] };
 
 type Props = {
   project: ProjectId;
@@ -99,6 +101,8 @@ type Props = {
   agent: AgentView;
   /** Ways to start a page with nothing on it. */
   templates?: Template[];
+  /** What a page like this one has, and this one doesn't yet. */
+  parts?: Part[];
   /** More rows for the page's menu. */
   menu?: React.ReactNode;
   /** What's on the page around the written part, like a component's preview and props. */
@@ -197,22 +201,24 @@ function PageMenu({
   );
 }
 
-function StartFrom({
+function StartFrom<T extends Template>({
+  title,
   templates,
   onPick,
 }: {
-  templates: Template[];
-  onPick: (body: string) => void;
+  title: string;
+  templates: T[];
+  onPick: (template: T) => void;
 }) {
   return (
-    <section aria-label="Start from a template" className="max-w-[72ch]">
-      <h2 className="text-[13px] text-muted-foreground">Or start from</h2>
+    <section aria-label={title} className="max-w-[72ch]">
+      <h2 className="text-[13px] text-muted-foreground">{title}</h2>
       <ul className="mt-2 -ml-2.5 grid gap-x-3 @md/page:grid-cols-2">
         {templates.map((t) => (
           <li key={t.name}>
             <button
               type="button"
-              onClick={() => onPick(t.body)}
+              onClick={() => onPick(t)}
               className="w-full rounded-lg px-2.5 py-2 text-left transition-colors outline-none hover:bg-muted/70 focus-visible:ring-3 focus-visible:ring-ring/50"
             >
               <span className="block text-sm font-medium">{t.name}</span>
@@ -246,8 +252,9 @@ export function WrittenPage({
   isNew = false,
   agent,
   templates,
+  parts = [],
   menu,
-  frame = (written) => written,
+  frame,
   sections: given,
   notice,
   foot,
@@ -317,9 +324,22 @@ export function WrittenPage({
         onCreatePage={onCreatePage}
         mdx={mdx}
         label={`${title || "Untitled"}, page text`}
-        className={cn(blank && "is-starting")}
+        className={cn(blank && "is-starting", frame && "has-more-below")}
       />
-      {blank && <StartFrom templates={templates} onPick={onBody} />}
+      {blank && (
+        <StartFrom
+          title="Or start from"
+          templates={templates}
+          onPick={({ body: start }) => onBody(start)}
+        />
+      )}
+      {parts.length > 0 && (
+        <StartFrom
+          title="This page still needs"
+          templates={parts}
+          onPick={(part) => editor.current?.add(part.body, part.before)}
+        />
+      )}
     </React.Suspense>
   );
 
@@ -448,7 +468,7 @@ export function WrittenPage({
           <article className="min-w-0 text-[15px]">
             {head}
             {notice}
-            <div className="mt-8">{frame(written)}</div>
+            <div className="mt-8">{frame ? frame(written) : written}</div>
           </article>
           <div className="min-w-0">{pane("sticky top-16 max-h-[calc(100svh-5.5rem)]")}</div>
         </div>
@@ -470,7 +490,7 @@ export function WrittenPage({
               </div>
             ) : (
               <>
-                <div className="mt-8">{frame(written)}</div>
+                <div className="mt-8">{frame ? frame(written) : written}</div>
                 {!blank && foot}
               </>
             )}

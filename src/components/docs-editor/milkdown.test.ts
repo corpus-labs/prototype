@@ -13,10 +13,10 @@ import { createDocsEditor, readMarkdown } from "./milkdown";
 
 const editors: { destroy: () => Promise<unknown> }[] = [];
 
-async function open(value: string) {
+async function open(value: string, mdx = false) {
   const root = document.createElement("div");
   document.body.append(root);
-  const editor = await createDocsEditor({ root, value });
+  const editor = await createDocsEditor({ root, value, mdx });
   editors.push(editor);
   return editor;
 }
@@ -184,12 +184,42 @@ describe("MDX pages in the docs editor", () => {
   ];
   it.each(files)("keeps %s exactly as written", async (_id, file) => {
     const { body } = splitFrontmatter(file);
-    const editor = await open(body);
+    const editor = await open(body, true);
     expect(readMarkdown(editor)).toBe(body);
+  });
+
+  it("reads a Do and the Don’t after it as one block", async () => {
+    const [one, other] = ['<Do title="A">\nYes.\n</Do>', '<Dont title="B">\nNo.\n</Dont>'];
+    const body = [one, other, other, "Then.", one, "<Callout>Hi</Callout>"].join("\n\n") + "\n";
+    const editor = await open(body, true);
+    const blocks = editor.action((ctx) => {
+      const { doc } = ctx.get(editorViewCtx).state;
+      return doc.children.map((n) => (n.attrs.sources as string[] | undefined) ?? n.textContent);
+    });
+    expect(blocks.slice(0, 4)).toEqual([[one, other], [other], "Then.", [one]]);
+    expect(readMarkdown(editor)).toBe(body);
+  });
+
+  it("copies and pastes a block whole, and nothing that isn’t one", async () => {
+    const source = '<Do title="A">\nYes.\n</Do>';
+    const editor = await open(source + "\n", true);
+    const paste = (html: string) =>
+      editor.action((ctx) => {
+        const view = ctx.get(editorViewCtx);
+        view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+        // jsdom has no ClipboardEvent, and nothing here reads one.
+        view.pasteHTML(html, new Event("paste") as ClipboardEvent);
+        return readMarkdown(editor);
+      });
+    const dom = document.createElement("div");
+    dom.dataset.mdxBlock = JSON.stringify([source]);
+    expect(paste(dom.outerHTML)).toContain(source);
+    dom.dataset.mdxBlock = JSON.stringify(["<script>"]);
+    expect(paste(dom.outerHTML)).not.toContain("<script>");
   });
 
   it.each(Object.entries(drafts))("keeps the %s draft exactly as written", async (_id, d) => {
     const body = d.text.trim() + "\n";
-    expect(readMarkdown(await open(body))).toBe(body);
+    expect(readMarkdown(await open(body, true))).toBe(body);
   });
 });

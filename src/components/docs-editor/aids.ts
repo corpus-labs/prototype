@@ -4,7 +4,7 @@ import { Plugin, type EditorState } from "@milkdown/prose/state";
 import { Decoration, DecorationSet } from "@milkdown/prose/view";
 import { $prose } from "@milkdown/utils";
 
-import { depthOf } from "./blocks";
+import { depthOf, headingsOf } from "./blocks";
 import { lineAtEnd } from "./editor-keys";
 
 const HEADINGS = ["", "Title", "Heading", "Subheading", "Small heading"];
@@ -20,8 +20,18 @@ function lineHint({ selection }: EditorState) {
   return node.type.name === "blockquote" ? "Quote" : "";
 }
 
+/** In a component's rules, how each one starts. Agents go by those words. */
+export function ruleHint({ doc, selection }: EditorState) {
+  const { $from } = selection;
+  if (!depthOf($from, "list_item")) return null;
+  const heading = headingsOf(doc)
+    .filter((h) => h.depth === 2 && h.pos < $from.pos)
+    .at(-1);
+  return heading?.id === "rules" ? "MUST or SHOULD, then the rule" : null;
+}
+
 /** `blank` is what an empty page says, and `line` what the empty line with the cursor does. */
-export function editingAids(blank: () => string, line: () => string | null) {
+export function editingAids(blank: () => string, line: (state: EditorState) => string | null) {
   return $prose(
     () =>
       new Plugin({
@@ -56,7 +66,7 @@ export function editingAids(blank: () => string, line: () => string | null) {
             const { $from } = selection;
             const here = $from.parent;
             if (!empty && selection.empty && here.type.name === "paragraph" && !here.content.size)
-              hint($from.before(), here.nodeSize, line() ?? lineHint(state));
+              hint($from.before(), here.nodeSize, line(state) ?? lineHint(state));
             return DecorationSet.create(doc, out);
           },
           handleDOMEvents: {

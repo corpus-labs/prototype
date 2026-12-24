@@ -46,6 +46,10 @@
   .is-starting .docs-prose.ProseMirror {
     @apply min-h-0 pb-12;
   }
+  /* The page goes on under the text, so the room to click under it is only a line. */
+  .has-more-below .docs-prose {
+    @apply min-h-0 pb-7;
+  }
   .docs-prose.ProseMirror a {
     @apply cursor-pointer;
   }
@@ -78,6 +82,9 @@
   .docs-prose .docs-table:is(.is-picked, .ProseMirror-selectednode) {
     @apply rounded-xl;
   }
+  .docs-prose .docs-mdx-card:is(.is-picked, .ProseMirror-selectednode) {
+    @apply rounded-lg shadow-[0_0_0_8px_var(--pick)];
+  }
   /* A rule is one pixel tall, so the tint needs more room. */
   .docs-prose hr:is(.is-picked, .ProseMirror-selectednode) {
     @apply shadow-[0_0_0_7px_var(--pick)];
@@ -108,18 +115,16 @@
     @apply ring-3 ring-ring/50;
   }
 
-  /* An MDX block's card sits on its own line inside the paragraph that holds it. */
+  /* A design system page's block. Its fields are for typing in, and the rest of it is a picture. */
   .docs-mdx-card {
-    @apply block whitespace-normal select-none;
+    @apply select-none;
   }
-  /* ProseMirror puts a separator and a line break around a lone inline node so the cursor has a place. A card doesn't need them. */
-  .docs-prose p:has(> .docs-mdx-card) > br.ProseMirror-trailingBreak,
-  .docs-prose p:has(> .docs-mdx-card) > img.ProseMirror-separator {
-    @apply hidden!;
+  .docs-mdx-card textarea {
+    @apply select-text;
   }
 
   /* The editor's own text selections and caret, in theme tokens. */
-  .docs-prose {
+  .docs-prose:not(.ProseMirror-hideselection) {
     caret-color: var(--foreground);
   }
   /* A whole block is selected, so its letters aren't. */

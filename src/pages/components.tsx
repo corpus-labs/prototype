@@ -46,7 +46,7 @@ import {
   useViewMode,
 } from "@/components/common";
 import { PageMark } from "@/components/petals";
-import { Missing, WrittenPage } from "@/components/written-page";
+import { Missing, WrittenPage, type Part } from "@/components/written-page";
 import { components, tokens, type ComponentDoc } from "@/data/workspace";
 import { componentJSON, componentLines, includeSnippet } from "@/lib/agent-format";
 import { PAGE_PARTS, partsOf, useComponentDocs, withWritten } from "@/lib/component-docs";
@@ -55,7 +55,8 @@ import { joinFrontmatter, splitFrontmatter } from "@core/markdown/frontmatter";
 import { outline, type Heading } from "@core/markdown/outline";
 import { navigate } from "@/lib/router";
 import { SAMPLE_FILES, newComponentFront, useStore } from "@/lib/store";
-import { cn } from "@/lib/utils";
+import { componentParts } from "@/lib/templates";
+import { cn, listed } from "@/lib/utils";
 
 /* ---------------------------------------------------------------- Gallery */
 
@@ -563,7 +564,7 @@ function MetaRow({ c }: { c: ComponentDoc }) {
   if (c.status === "deprecated") return <Facts className="mt-5" items={facts} />;
   facts.push(
     missing.length
-      ? ["Still needs", missing.join(" and ").toLowerCase()]
+      ? ["Still needs", listed([...missing]).toLowerCase()]
       : ["Agent requests", `${c.requests} this week`],
   );
   return <Facts className="mt-5" items={facts} />;
@@ -577,10 +578,6 @@ function RelatedLinks({ ids }: { ids: string[] }) {
   const missing = ids
     .filter((id) => !components.some((x) => x.id === id))
     .map((id) => id[0].toUpperCase() + id.slice(1).replace(/-/g, " "));
-  const names =
-    missing.length > 1
-      ? `${missing.slice(0, -1).join(", ")} and ${missing[missing.length - 1]}`
-      : missing[0];
   return (
     <p className={proseClass}>
       {documented.map((r, i) => (
@@ -594,7 +591,7 @@ function RelatedLinks({ ids }: { ids: string[] }) {
       {documented.length > 0 && missing.length > 0 && ". "}
       {missing.length > 0 && (
         <span className="text-muted-foreground">
-          {names} {missing.length > 1 ? "aren’t" : "isn’t"} documented yet.
+          {listed(missing)} {missing.length > 1 ? "aren’t" : "isn’t"} documented yet.
         </span>
       )}
     </p>
@@ -743,6 +740,10 @@ function joinSummary(summary: string, rest: string) {
   return summary.trim() ? `${summary.trim()}\n\n${rest}` : rest;
 }
 
+/** Whether a page has any of the headings this part would add. */
+const startedIn = (headings: Heading[], part: Part) =>
+  outline(part.body).some((h) => headings.some((own) => own.id === h.id));
+
 export function ComponentDetail({ id }: { id: string }) {
   const { resolved, files, saved, setFile } = useStore();
   const [format, setFormat] = React.useState("Markdown");
@@ -764,20 +765,33 @@ export function ComponentDetail({ id }: { id: string }) {
   const { lines, body } = splitFrontmatter(text);
   // A page nobody has written starts with what the schema already knows.
   const front = text ? lines : newComponentFront(id);
-  const { summary, rest } = splitSummary(body);
-  const write = (nextSummary: string, nextRest: string) =>
+  // With no summary, the first line written on the page would be read back as one, and jump
+  // up out of the writer's hands. So words stay in the field they were typed in.
+  const [typed, setTyped] = React.useState({ summary: "", rest: "" });
+  const { summary, rest } =
+    joinSummary(typed.summary, typed.rest).trim() === body.trim() ? typed : splitSummary(body);
+  const write = (nextSummary: string, nextRest: string) => {
+    setTyped({ summary: nextSummary, rest: nextRest });
     setFile(
       id,
       !original && !nextSummary.trim() && !nextRest.trim()
         ? ""
         : joinFrontmatter({ lines: front, body: joinSummary(nextSummary, nextRest) }),
     );
+  };
 
   // What people see and agents get, read from the text as it is now.
   const c = withWritten(schema, text);
+  const has = partsOf(c);
+  const headings = outline(rest).filter((h) => h.depth < 4);
+  const parts = componentParts(id).filter(
+    // One that's been started has its heading, even with nothing under it yet.
+    (part) =>
+      !has[PAGE_PARTS.findIndex((name) => name === part.name)] && !startedIn(headings, part),
+  );
   const sections: Heading[] = [
     { id: "preview", text: "Preview", depth: 2 },
-    ...outline(rest).filter((h) => h.depth < 4),
+    ...headings,
     { id: "props", text: "Props", depth: 2 },
     ...(c.tokens?.length ? [{ id: "tokens", text: "Tokens", depth: 2 }] : []),
   ];
@@ -799,6 +813,7 @@ export function ComponentDetail({ id }: { id: string }) {
       mdx
       changed={changed}
       sections={sections}
+      parts={c.status === "deprecated" ? [] : parts}
       notice={
         <>
           <MetaRow c={c} />

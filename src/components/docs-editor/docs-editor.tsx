@@ -31,7 +31,7 @@ import { glow } from "@/lib/glow";
 import { addressOf, navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
-import { editingAids } from "./aids";
+import { editingAids, ruleHint } from "./aids";
 import { BlockGutter } from "./block-gutter";
 import {
   addAfter,
@@ -61,7 +61,7 @@ import { kindsFor } from "./kinds";
 import { LinkCard, readLink, type LinkInfo } from "./link-card";
 import { markedBlock } from "./marked-block";
 import { LinkForm, Menu, ranked, type LinkTarget, type MenuItem } from "./menus";
-import { MDX_ITEMS, MdxCard, mdxView } from "./mdx-blocks";
+import { MdxCard, mdxItems, mdxView, openNextCard } from "./mdx-card";
 import { createDocsEditor, readMarkdown } from "./milkdown";
 import { DropCaret, dropPage } from "./page-drop";
 import { addPicture, catchFiles, closeLine, openLine, pastedPictures } from "./pictures";
@@ -79,6 +79,8 @@ export type EditorApi = {
   focus: (at: "start" | "end") => void;
   /** Adds Markdown to the end of the page and shows the reader where it went. */
   append: (markdown: string) => void;
+  /** Adds a section before the first of these, or at the end, with the cursor ready in it. */
+  add: (markdown: string, before: string[]) => void;
 };
 
 /** A menu opened from the editor is drawn outside it, and gives the focus back when it closes. */
@@ -349,7 +351,7 @@ export function DocsEditor({
         words: "rule line separator hr",
         run: (v) => insertBlock(v, v.state.schema.nodes.hr.create()),
       },
-      ...(mdx ? MDX_ITEMS : []),
+      ...(mdx ? mdxItems(path.match(/^docs\/components\/(.+)\.mdx$/)?.[1]) : []),
     ];
     if (!query) return blocks;
     // Once something is typed the best match leads, whatever group it's from.
@@ -410,9 +412,10 @@ export function DocsEditor({
     const read = (v: EditorView): Look => {
       const { state } = v;
       const { selection } = state;
-      const inside =
-        v.hasFocus() || root.parentElement?.contains(document.activeElement) || inMenu();
-      if (!inside) return NOTHING;
+      const at = document.activeElement;
+      const inside = v.hasFocus() || root.parentElement?.contains(at) || inMenu();
+      // A card's fields are its own, so nothing here has to do with what's typed in them.
+      if (!inside || at?.closest(".docs-mdx-card")) return NOTHING;
       const found = triggerAt(state);
       if (!found) dismissed.current = null;
       const shown = found && dismissed.current !== found.from ? found : null;
@@ -481,17 +484,18 @@ export function DocsEditor({
     void createDocsEditor({
       root,
       value,
+      mdx,
       label,
       nodeViews: {
         code_block: codeView(widgets),
         callout: calloutView(widgets),
         table: tableView,
-        ...(mdx && { html: mdxView(widgets) }),
+        ...(mdx && { mdx_block: mdxView(widgets) }),
       },
       plugins: [
         editingAids(
           () => latest.current.placeholder,
-          () => (reading.current ? "Adding the picture" : null),
+          (state) => (reading.current ? "Adding the picture" : mdx ? ruleHint(state) : null),
         ),
         typedLinks(() => latest.current),
         markedBlock,
@@ -620,6 +624,29 @@ export function DocsEditor({
           el.scrollIntoView({ behavior: "smooth", block: "center" });
           for (let node: Element | null = el; node; node = node.nextElementSibling)
             glow(node, "var(--good-soft)");
+        }),
+      add: (markdown, before) =>
+        run((ctx) => {
+          const v = ctx.get(editorViewCtx);
+          const added = ctx.get(parserCtx)(markdown);
+          const { doc, tr } = v.state;
+          const next = headingsOf(doc).find((h) => before.includes(h.id));
+          const last = doc.lastChild!;
+          const blank = !next && last.type.name === "paragraph" && !last.content.size;
+          const end = next?.pos ?? doc.content.size;
+          const at = blank ? end - last.nodeSize : end;
+          tr.replaceWith(at, end, added.content);
+          let cursor = 0;
+          added.descendants((node, pos) => {
+            if (!cursor && node.isTextblock && !node.content.size) cursor = at + pos + 1;
+          });
+          if (cursor) tr.setSelection(TextSelection.create(tr.doc, cursor));
+          // A card takes the cursor itself, once it's drawn.
+          else openNextCard();
+          v.dispatch(tr);
+          v.focus();
+          const el = v.nodeDOM(at);
+          if (el instanceof HTMLElement) el.scrollIntoView({ behavior: "smooth", block: "center" });
         }),
     }),
     [view, run],
@@ -778,7 +805,7 @@ export function DocsEditor({
               ) : part.kind === "callout" ? (
                 <CalloutTonePicker widget={part} view={view} />
               ) : (
-                <MdxCard widget={part} view={view} />
+                <MdxCard widget={part} view={view} onLeaveTop={onLeaveTop} />
               ),
               part.dom,
               part.id,
