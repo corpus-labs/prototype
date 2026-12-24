@@ -338,7 +338,7 @@ export function Article({ project, page }: { project: DocsProject; page: DocPage
 
       <main id="site-main" tabIndex={-1} className="min-w-0 py-10 outline-none md:py-14">
         {/* Comes in with each article, so a change of page is seen without a jump. */}
-        <article key={page.id} className="max-w-[700px] animate-in duration-300 fade-in">
+        <article key={page.id} className="max-w-[700px]">
           <header>
             <p className="text-[15px] font-medium text-(--cui-charge)">
               <a href={siteHref(project)} className={cn("hover:underline lg:hidden", FOCUS)}>
