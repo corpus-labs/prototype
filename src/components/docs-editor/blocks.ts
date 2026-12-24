@@ -392,7 +392,7 @@ export function backToText(view: EditorView) {
 }
 
 /** An empty line after a block, for the gutter's plus. In a list it's another item. */
-export function addAfter(view: EditorView, { pos, node }: BlockSpot): number {
+export function addAfter(view: EditorView, { pos, node }: BlockSpot) {
   const { paragraph, list_item } = view.state.schema.nodes;
   const end = pos + node.nodeSize;
   const item = node.type.name === "list_item";
@@ -405,7 +405,6 @@ export function addAfter(view: EditorView, { pos, node }: BlockSpot): number {
   const tr = view.state.tr.insert(end, line);
   const cursor = end + (item ? 2 : 1);
   view.dispatch(tr.setSelection(TextSelection.create(tr.doc, cursor)).scrollIntoView());
-  return cursor;
 }
 
 /**

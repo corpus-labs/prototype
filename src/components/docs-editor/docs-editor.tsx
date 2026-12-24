@@ -15,10 +15,12 @@ import {
   updateLinkCommand,
 } from "@milkdown/preset-commonmark";
 import { toggleStrikethroughCommand } from "@milkdown/preset-gfm";
-import { redoDepth, undoDepth } from "@milkdown/prose/history";
+import { isHistoryTransaction, redoDepth, undoDepth } from "@milkdown/prose/history";
+import type { Node } from "@milkdown/prose/model";
 import {
   NodeSelection,
   Plugin,
+  PluginKey,
   Selection,
   TextSelection,
   type EditorState,
@@ -70,6 +72,7 @@ import { cellAround, newTable, type CellSpot } from "./table-ops";
 import { TableTools } from "./table-tools";
 import { SelectionBar, type Mark, type Marks } from "./toolbar";
 import { byTouch, TOUCH_BAR_HEIGHT, TouchBar, visibleBottom } from "./touch-bar";
+import { takeBack, triggerAt, withoutCommand, type Trigger } from "./triggers";
 import { typedLinks } from "./typed-links";
 import { createWidgets, type Widget } from "./widgets";
 
@@ -84,6 +87,9 @@ export type EditorApi = {
   add: (markdown: string, before: string[]) => void;
 };
 
+/** Whether the last change to the text was undone or redone, not made. */
+const undone = new PluginKey<boolean>("undone");
+
 /** A menu opened from the editor is drawn outside it, and gives the focus back when it closes. */
 const inMenu = () => !!document.activeElement?.closest("[role=menu]");
 
@@ -96,30 +102,6 @@ type Spot = {
 };
 /** About how tall the image card is, for deciding whether it fits below the line. */
 const PICKER_HEIGHT = 170;
-type OpenMenu = { kind: "slash" | "page"; query: string; from: number; to: number };
-
-/** A slash command: `/` at the start of a line or after a space, then a few words. */
-const SLASH = /(?:^|\s)(\/[\p{L}\p{N}' -]{0,24})$/u;
-/** A page link in progress: `[[` and whatever has been typed since. After a # it's a section. */
-const PAGE = /(\[\[[^[\]\n]{0,60})$/;
-
-/** The `/command` or `[[page` text right before the cursor. */
-function triggerAt({ selection }: EditorState): OpenMenu | null {
-  if (!selection.empty || !(selection instanceof TextSelection)) return null;
-  const { $from } = selection;
-  // Menus open in lines of text only, not in headings or code.
-  if ($from.parent.type.name !== "paragraph") return null;
-  const start = Math.max(0, $from.parentOffset - 80);
-  const text = $from.parent.textBetween(start, $from.parentOffset, undefined, "\ufffc");
-  for (const [kind, pattern] of [["page", PAGE] as const, ["slash", SLASH] as const]) {
-    const match = text.match(pattern);
-    if (!match) continue;
-    const query = match[1].slice(kind === "slash" ? 1 : 2);
-    return { kind, query, from: $from.pos - match[1].length, to: $from.pos };
-  }
-  return null;
-}
-
 function marksOf(state: EditorState): Marks {
   const { from, to, $from, empty } = state.selection;
   const { marks } = state.schema;
@@ -164,7 +146,7 @@ function under(
 
 /** What the page shows about the cursor: rendered by React, read from the editor on every step. */
 type Look = {
-  menu: (OpenMenu & Spot) | null;
+  menu: (Trigger & Spot) | null;
   bar: (Spot & { kind: BlockKind | null; marks: Marks }) | null;
   cell: CellSpot | null;
   image: { at: number; alt: string } | null;
@@ -247,8 +229,8 @@ export function DocsEditor({
   }, []);
   /** Where Escape closed a menu, so it stays closed until the reader starts over. */
   const dismissed = React.useRef<number | null>(null);
-  /** Where the plus button typed a slash, so an abandoned menu can take it back. */
-  const autoSlash = React.useRef<number | null>(null);
+  /** The text as the menus last saw it. They open on typing, not on finding an old slash. */
+  const seen = React.useRef<Node | null>(null);
   /** A pasted or dropped picture is being read, and the line it goes on says so. */
   const reading = React.useRef(false);
   /** The mouse is still choosing text, so the bar waits. */
@@ -265,7 +247,7 @@ export function DocsEditor({
 
   const run = React.useCallback((fn: (ctx: Ctx) => unknown) => editor.current?.action(fn), []);
 
-  const itemsFor = (menu: OpenMenu | null): MenuItem[] => {
+  const itemsFor = (menu: Trigger | null): MenuItem[] => {
     if (!menu) return [];
     const query = menu.query.trim();
     const { targets: all, pagePath: path, onCreatePage: create } = latest.current;
@@ -371,23 +353,12 @@ export function DocsEditor({
   const itemsNow = React.useRef(itemsFor);
   itemsNow.current = itemsFor;
 
-  /** Takes back the slash the plus button typed, unless the reader typed on it. */
-  const tidy = React.useCallback((v: EditorView) => {
-    const at = autoSlash.current;
-    autoSlash.current = null;
-    if (at === null || at > v.state.doc.content.size) return;
-    const $at = v.state.doc.resolve(at);
-    if ($at.parent.type.name === "paragraph" && $at.parent.textContent === "/")
-      v.dispatch(v.state.tr.delete(at, at + 1));
-  }, []);
-
   const choose = React.useCallback((item: MenuItem) => {
     const v = editor.current?.action((ctx) => ctx.get(editorViewCtx));
     // Read the typed text again now, since the menu can trail the last keystroke.
     const at = v && triggerAt(v.state);
     if (!v || !at) return;
-    autoSlash.current = null;
-    v.dispatch(v.state.tr.delete(at.from, at.to));
+    v.dispatch(withoutCommand(v.state, at));
     item.run(v);
     if (item.id !== "image") v.focus();
   }, []);
@@ -412,7 +383,7 @@ export function DocsEditor({
     };
 
     // Everything drawn around the cursor, worked out once per change.
-    const read = (v: EditorView): Look => {
+    const read = (v: EditorView, typed: boolean): Look => {
       const { state } = v;
       const { selection } = state;
       const at = document.activeElement;
@@ -421,7 +392,8 @@ export function DocsEditor({
       if (!inside || at?.closest(".docs-mdx-card")) return NOTHING;
       const found = triggerAt(state);
       if (!found) dismissed.current = null;
-      const shown = found && dismissed.current !== found.from ? found : null;
+      const open = typed || lookNow.current.menu?.from === found?.from;
+      const shown = found && open && dismissed.current !== found.from ? found : null;
       // Words nobody would search a menu for: it was a slash, not a command.
       const over =
         shown?.kind === "slash" && shown.query.length > 6 && !itemsNow.current(shown).length;
@@ -463,7 +435,10 @@ export function DocsEditor({
     };
 
     sync.current = (v) => {
-      const next = read(v);
+      const { doc } = v.state;
+      const changed = seen.current !== doc;
+      seen.current = doc;
+      const next = read(v, changed && !undone.getState(v.state));
       const before = lookNow.current;
       if (JSON.stringify(next) === JSON.stringify(before)) return;
       if (next.menu?.query !== before.menu?.query || next.menu?.kind !== before.menu?.kind)
@@ -472,12 +447,16 @@ export function DocsEditor({
       if (next.image?.at !== before.image?.at) setAdded(null);
       lookNow.current = next;
       setLook(next);
-      // The reader moved on without choosing, so the typed slash goes too.
-      if (before.menu?.kind === "slash" && !next.menu) tidy(v);
+      // The reader moved on without choosing or typing anything more.
+      const left = before.menu && !next.menu && !changed && dismissed.current !== before.menu.from;
+      const back = left && takeBack(v.state, before.menu!, "moving on");
+      if (back) v.dispatch(back);
     };
 
-    const close = (v: EditorView) => {
-      dismissed.current = lookNow.current.menu?.from ?? null;
+    const cancel = (v: EditorView, menu: Trigger) => {
+      const back = takeBack(v.state, menu, "escape", !!itemsNow.current(menu).length);
+      if (back) return v.dispatch(back);
+      dismissed.current = menu.from;
       sync.current(v);
     };
 
@@ -506,14 +485,22 @@ export function DocsEditor({
         $prose(
           () =>
             new Plugin({
-              view: () => ({
-                update: (v, prev) => {
-                  sync.current(v);
-                  if (prev.doc.eq(v.state.doc)) return;
-                  window.clearTimeout(timer);
-                  timer = window.setTimeout(report, 120);
-                },
-              }),
+              key: undone,
+              state: {
+                init: () => false,
+                apply: (tr, was) => (tr.docChanged ? isHistoryTransaction(tr) : was),
+              },
+              view: ({ state }) => {
+                seen.current = state.doc;
+                return {
+                  update: (v, prev) => {
+                    sync.current(v);
+                    if (prev.doc.eq(v.state.doc)) return;
+                    window.clearTimeout(timer);
+                    timer = window.setTimeout(report, 120);
+                  },
+                };
+              },
             }),
         ),
       ].flat(),
@@ -537,7 +524,7 @@ export function DocsEditor({
                 return true;
               }
               if (event.key === "Escape") {
-                close(v);
+                cancel(v, menu);
                 return true;
               }
             }
@@ -774,10 +761,9 @@ export function DocsEditor({
               host={box}
               mdx={mdx}
               onAdd={(spot: BlockSpot) => {
-                const cursor = addAfter(view, spot);
+                addAfter(view, spot);
                 view.focus();
                 // The slash is typed for the reader, so the menu opens on the new line.
-                autoSlash.current = cursor;
                 view.dispatch(view.state.tr.insertText("/"));
               }}
               linkTo={
@@ -907,8 +893,7 @@ export function DocsEditor({
                 const { parent } = view.state.selection.$from;
                 // On an empty line the menu opens right there.
                 const here = parent.type.name === "paragraph" && !parent.content.size;
-                autoSlash.current =
-                  here || !spot ? view.state.selection.from : addAfter(view, spot);
+                if (!here && spot) addAfter(view, spot);
                 view.dispatch(view.state.tr.insertText("/"));
               }}
               onKind={(kind) => turnInto(view, kind)}
