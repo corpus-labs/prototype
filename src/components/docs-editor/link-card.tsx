@@ -35,6 +35,15 @@ export function readLink(href: string, pagePath: string, pages: LinkTarget[]): L
   return page ? { kind: "page", page, section: linkSection(href) } : { kind: "missing", path };
 }
 
+/** Selects the whole link at a place in the text. False when there isn't one. */
+export function selectLink(view: EditorView, pos: number): boolean {
+  const { doc, schema, tr } = view.state;
+  const found = getMarkRange(doc.resolve(pos), schema.marks.link);
+  if (!found) return false;
+  view.dispatch(tr.setSelection(TextSelection.create(doc, found.from, found.to)));
+  return true;
+}
+
 export function LinkCard({
   view,
   host,
@@ -128,13 +137,8 @@ export function LinkCard({
     return found ? { ...found, link } : null;
   };
   const edit = () => {
-    const found = range();
     setAt(null);
-    if (!found) return;
-    view.dispatch(
-      view.state.tr.setSelection(TextSelection.create(view.state.doc, found.from, found.to)),
-    );
-    onEdit();
+    if (selectLink(view, view.posAtDOM(at.anchor, 0))) onEdit();
   };
   const remove = () => {
     const found = range();

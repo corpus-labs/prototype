@@ -394,8 +394,8 @@ export function SearchMenu({ route }: { route: string }) {
     const on = (e: KeyboardEvent) => {
       // Only ⌘ on a Mac, where Ctrl+K deletes to the end of the line.
       if (e.key.toLowerCase() !== "k" || !isMod(e) || e.shiftKey) return;
-      // Inside the editor, ⌘K makes a link instead.
-      if (e.target instanceof Element && e.target.closest("[data-docs-editor]")) return;
+      // In a page's text the editor takes ⌘K, to make a link.
+      if (e.defaultPrevented) return;
       e.preventDefault();
       setCommandOpen(true);
     };

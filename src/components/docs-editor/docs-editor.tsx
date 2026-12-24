@@ -59,7 +59,7 @@ import {
   TableIcon,
 } from "./icons";
 import { kindsFor } from "./kinds";
-import { LinkCard, readLink, type LinkInfo } from "./link-card";
+import { LinkCard, readLink, selectLink, type LinkInfo } from "./link-card";
 import { markedBlock } from "./marked-block";
 import { LinkForm, Menu, ranked, type LinkTarget, type MenuItem } from "./menus";
 import { MdxCard, mdxItems, mdxView, openNextCard } from "./mdx-card";
@@ -706,11 +706,15 @@ export function DocsEditor({
     [view],
   );
 
-  /** With words selected, they get a link. Otherwise it's a link to a page, at the cursor. */
+  /** Links the selected words, or changes the link the cursor is in, or adds one to a page. */
   const startLink = () => {
     if (!view) return;
-    if (view.state.selection.empty) view.dispatch(view.state.tr.insertText("[["));
-    else setLinking(true);
+    const { selection, tr } = view.state;
+    if (selection.empty) {
+      if (!selectLink(view, selection.from)) return view.dispatch(tr.insertText("[["));
+      sync.current(view);
+    }
+    setLinking(true);
   };
   linkNow.current = startLink;
 
