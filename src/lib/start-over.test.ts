@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
-import { expect, it } from "vite-plus/test";
+import { afterEach, expect, it } from "vite-plus/test";
 
 import { answers, handled, markDone, setAnswer } from "./inbox";
 import { docsProjectNow, editPage } from "./pages";
 import { startOver } from "./start-over";
 import { setFile, work } from "./store";
+
+// Saves now, instead of after the last test, when there's no window to save in.
+afterEach(() => void window.dispatchEvent(new Event("pagehide")));
 
 it("puts everything back, and can take that back too", () => {
   const edited = () => docsProjectNow("handbook").pages.filter((p) => p.state !== "same").length;

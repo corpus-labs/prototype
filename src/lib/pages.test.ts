@@ -14,8 +14,13 @@ import {
   pageNow,
 } from "./pages";
 
+/** The browser puts the page away, which saves without waiting for a pause in the typing. */
+const leave = () => window.dispatchEvent(new Event("pagehide"));
+
 afterEach(() => {
   discardAll();
+  // A save left waiting could come after the last test, when there's no window to save in.
+  leave();
 });
 
 const paths = () => docsProjectNow("handbook").pages.map((p) => p.path);
@@ -88,7 +93,7 @@ describe("the working copy of docs pages", () => {
 
   it("keeps pages across a reload", async () => {
     editPage("help", "refunds", { title: "Getting a refund" });
-    window.dispatchEvent(new Event("pagehide"));
+    leave();
     const saved = JSON.parse(window.localStorage.getItem("corpus.pages")!) as object;
     expect(Object.keys(saved)).toEqual(["help/refunds"]);
   });
